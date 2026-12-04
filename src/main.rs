@@ -22,22 +22,22 @@ Commands:
     logout              Log out from a Matrix account
     status              Show account and credential status
     crawl <window>      Crawl Matrix data for a time window
-    reset               Reset crawl metadata and SDK data
+    reset               Delete crawled data (keeps login and keys)
     render              Render reports from stats files
     <window>            Crawl and render for a time window (shorthand)
 
 Time Windows:
-    2025                Year
-    2025-03             Month
-    2025-W12            Week
-    2025-03-15          Day
+    2026                Year
+    2026-03             Month
+    2026-W12            Week
+    2026-03-15          Day
     life                Entire history
 
 Examples:
     my login
-    my 2025                          # Crawl + render year 2025
-    my 2025 --output reports         # With custom output directory
-    my crawl 2025-03 --user-id @me:example.org
+    my 2026                          # Crawl + render year 2026
+    my 2026 --output reports         # With custom output directory
+    my crawl 2026-03 --user-id @me:example.org
     my render --stats examples/stats/example-stats.json
 
 More help:
@@ -51,7 +51,7 @@ Usage:
 
 Options:
     --stats <path>       Path to stats JSON file (required)
-    --formats <list>     Comma-separated formats (md,html). Default: md
+    --formats <list>     Comma-separated formats. Only md exists (default)
     --output <dir>       Output directory (default: current directory)
 
 Examples:
@@ -67,7 +67,7 @@ struct Cli {
     #[arg(long, value_name = "TOPIC", num_args = 0..=1, default_missing_value = "")]
     help: Option<String>,
 
-    /// Subcommand or time window (e.g., login, crawl, 2025)
+    /// Subcommand or time window (e.g., login, crawl, 2026)
     #[command(subcommand)]
     command: Option<Commands>,
 }
@@ -97,31 +97,31 @@ enum Commands {
     },
     /// Crawl Matrix messages into the SDK database for a time window
     Crawl {
-        /// Time window (e.g. 2025, 2025-03, 2025-W12, 2025-03-15, life)
+        /// Time window (e.g. 2026, 2026-03, 2026-W12, 2026-03-15, life)
         window: String,
         /// Matrix user id (e.g. @alice:example.org). If omitted, crawl all accounts.
         #[arg(long)]
         user_id: Option<String>,
     },
-    /// Reset crawl metadata and SDK data (keeps credentials)
+    /// Delete crawled data (keeps login and this device's keys)
     Reset {
         /// Matrix user id (e.g. @alice:example.org). If omitted, reset all accounts.
         #[arg(long)]
         user_id: Option<String>,
     },
-    /// Render reports from stats files (md, html)
+    /// Render reports from stats files (md)
     Render {
         /// Path to JSON stats file
         #[arg(long)]
         stats: PathBuf,
-        /// Comma-separated formats (md,html). Empty renders all.
+        /// Comma-separated formats. Only md exists (default).
         #[arg(long, default_value = "")]
         formats: String,
         /// Output directory (defaults to current directory)
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Crawl and render for a time window (shorthand: my 2025)
+    /// Crawl and render for a time window (shorthand: my 2026)
     #[command(external_subcommand)]
     Window(Vec<String>),
 }
@@ -129,12 +129,12 @@ enum Commands {
 /// Arguments for the window shorthand command parsed via clap
 #[derive(Parser, Debug)]
 struct WindowArgs {
-    /// Time window (e.g. 2025, 2025-03, 2025-W12, 2025-03-15, life)
+    /// Time window (e.g. 2026, 2026-03, 2026-W12, 2026-03-15, life)
     window: String,
     /// Matrix user id (optional). If omitted, prompts for selection.
     #[arg(long)]
     user_id: Option<String>,
-    /// Comma-separated formats (md,html). Default: md.
+    /// Comma-separated formats. Only md exists (default).
     #[arg(long, default_value = "")]
     formats: String,
     /// Output directory (defaults to current directory).
@@ -220,7 +220,7 @@ fn main() -> Result<()> {
             }
             Commands::Window(args) => {
                 if args.is_empty() {
-                    anyhow::bail!("Window pattern required (e.g., my 2025)");
+                    anyhow::bail!("Window pattern required (e.g., my 2026)");
                 }
 
                 let mut argv = vec!["window".to_string()];
