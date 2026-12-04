@@ -451,9 +451,8 @@ async fn run_sas_flow(
 pub async fn verify_with_recovery_key(client: &Client, recovery_key: &str) -> Result<()> {
     eprintln!("Unlocking secret storage with recovery key...");
 
-    // Opens secret storage and imports the cross-signing and backup keys. It
-    // re-queries our own keys itself, so verification state is current after it.
-    // Never `recover_and_fix_backup` / `recover_and_reset` (golden rule 2).
+    // Opens secret storage, imports the cross-signing and backup keys and signs
+    // this device. Never `recover_and_fix_backup` / `recover_and_reset` (golden rule 2).
     client
         .encryption()
         .recovery()
@@ -462,6 +461,11 @@ pub async fn verify_with_recovery_key(client: &Client, recovery_key: &str) -> Re
         .context("Failed to unlock secret storage. Please check your recovery key.")?;
 
     eprintln!("✓ Device verified using recovery key");
+
+    // A sync sends the SDK's queued requests: this device's keys, if no sync
+    // ran since login, and its new cross-signature. Without them the server,
+    // and so `my status` and other devices, see this device as unverified.
+    crate::sdk::sync_encryption_state(client).await?;
 
     Ok(())
 }
