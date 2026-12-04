@@ -160,7 +160,7 @@ pub async fn list_rooms(account_id: &str) -> Result<()> {
 /// Uses Unicode display width (columns) rather than character count, accounting for
 /// emoji (2 columns), CJK characters, and zero-width joiners. Always returns a string
 /// padded to exactly `max_width` display columns for proper text alignment.
-fn truncate_middle(s: &str, max_width: usize) -> String {
+pub(crate) fn truncate_middle(s: &str, max_width: usize) -> String {
     let display_width = UnicodeWidthStr::width(s);
 
     if display_width <= max_width {

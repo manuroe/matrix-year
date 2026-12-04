@@ -199,7 +199,7 @@ fn main() -> Result<()> {
                     std::fs::write(&stats_path, stats_json)
                         .context(format!("Failed to write stats file: {:?}", stats_path))?;
 
-                    eprintln!("📊 Stats saved: {}", stats_path.display());
+                    println!("📊 Stats: {}", stats_path.display());
                 }
 
                 return Ok(());
@@ -243,8 +243,6 @@ fn handle_window(
     formats: String,
     output: Option<PathBuf>,
 ) -> Result<()> {
-    eprintln!("🔍 Window: {}", window);
-
     let mut selector = account_selector::AccountSelector::new()?;
     let accounts = selector.select_accounts(user_id_flag.as_ref().cloned(), false)?;
 
@@ -258,9 +256,6 @@ fn handle_window(
     }
 
     let (account_id, account_dir) = &accounts[0];
-    eprintln!("📱 Account: {}", account_id);
-
-    eprintln!("\n🔄 Crawling {}...", window);
     let account_stats = tokio::runtime::Runtime::new()
         .context("Failed to create Tokio runtime")?
         .block_on(commands::crawl::run(
@@ -268,7 +263,7 @@ fn handle_window(
             Some(account_id.clone()),
         ))?;
 
-    let (acc_id, stats) = account_stats
+    let (_, stats) = account_stats
         .into_iter()
         .next()
         .context("Expected exactly one account's stats from crawl::run")?;
@@ -285,13 +280,10 @@ fn handle_window(
     std::fs::write(&stats_path, stats_json)
         .context(format!("Failed to write stats file: {:?}", stats_path))?;
 
-    eprintln!("📊 Stats saved: {}", stats_path.display());
+    println!("📊 Stats: {}", stats_path.display());
 
-    eprintln!("\n📝 Rendering reports...");
     let output_dir = output.unwrap_or_else(|| PathBuf::from("."));
     render_stats(&stats, &output_dir, &formats)?;
-
-    eprintln!("\n✅ Done! Window {} processed for {}", window, acc_id);
 
     Ok(())
 }
@@ -324,10 +316,10 @@ fn render_stats(stats: &stats::Stats, output_dir: &Path, formats_arg: &str) -> R
                 let filename = default_md_filename(stats);
                 let output_path = output_dir.join(filename);
                 std::fs::write(&output_path, markdown)?;
-                eprintln!("📄 Markdown: {}", output_path.display());
+                println!("📄 Report: {}", output_path.display());
             }
             _ => {
-                eprintln!("⚠️  Warning: Unknown format '{}', skipping", format);
+                eprintln!("⚠ Unknown format '{}', skipped", format);
             }
         }
     }

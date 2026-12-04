@@ -22,7 +22,6 @@ use crate::window::WindowScope;
 pub mod db;
 pub mod types;
 pub use types::RoomCrawlStats;
-use types::RoomJoinState;
 
 mod decision;
 use decision::{record_skipped_virgin_rooms, select_rooms_to_crawl};
@@ -59,21 +58,9 @@ pub async fn run(
     // Parse the window
     let window_scope = WindowScope::parse(&window).context("Failed to parse window")?;
 
-    eprintln!(
-        "📥 Crawling {} for window: {}",
-        if user_id_flag.is_some() {
-            "account"
-        } else {
-            "all accounts"
-        },
-        window,
-    );
-
     // Select accounts (with multi-select enabled)
     let mut selector = AccountSelector::new()?;
     let accounts = selector.select_accounts(user_id_flag, true)?;
-
-    eprintln!("🔍 Crawling {} account(s)", accounts.len());
 
     // Crawl each account and collect stats
     let mut account_stats = Vec::new();
@@ -83,13 +70,12 @@ pub async fn run(
                 account_stats.push((account_id.clone(), stats));
             }
             Err(e) => {
-                eprintln!("❌ Error crawling {}: {}", account_id, e);
+                eprintln!("✗ Crawl failed for {}: {:#}", account_id, e);
                 // Continue with other accounts on error
             }
         }
     }
 
-    eprintln!("✅ Crawl complete");
     Ok(account_stats)
 }
 
@@ -109,7 +95,7 @@ async fn crawl_account(
     account_dir: &Path,
     window_scope: &WindowScope,
 ) -> Result<stats::Stats> {
-    eprintln!("📱 Crawling account: {}", account_id);
+    eprintln!("📱 {} · {}", account_id, window_scope.key);
 
     // 1) Account setup
     let (_account_dir_path, client, db) = setup_account(account_id, account_dir)
@@ -120,16 +106,6 @@ async fn crawl_account(
     let room_list = fetch_room_list_via_sliding_sync(&client).await?;
 
     // 3) Check which rooms need crawl
-    let joined_room_ids: Vec<_> = room_list
-        .iter()
-        .filter(|r| matches!(r.join_state, RoomJoinState::Joined))
-        .map(|r| r.room_id.clone())
-        .collect();
-
-    if joined_room_ids.is_empty() {
-        eprintln!("ℹ️  No rooms to crawl");
-    }
-
     let (window_start_ts, window_end_ts) = window_scope.to_timestamp_range();
 
     // Latest known events from room list for freshness checks
@@ -163,7 +139,7 @@ async fn crawl_account(
         .context("Failed to record skipped virgin rooms")?;
 
     eprintln!(
-        "📚 Found {} joined room(s), {} to crawl...",
+        "📚 {} rooms, {} to crawl",
         joined_rooms.len(),
         rooms_to_crawl.len()
     );
@@ -173,9 +149,18 @@ async fn crawl_account(
     let (success_count, error_count, room_stats_inputs) =
         crawl_rooms_parallel(rooms_to_crawl, window_scope, &db, account_id, total_rooms).await;
 
+    let with_yours = room_stats_inputs
+        .iter()
+        .filter(|r| r.stats.user_events > 0)
+        .count();
+    let errors = if error_count > 0 {
+        format!(", {} failed", error_count)
+    } else {
+        String::new()
+    };
     eprintln!(
-        "✅ Crawled {} rooms ({} errors)",
-        success_count, error_count
+        "✓ Crawled {} rooms, {} with your messages{}",
+        success_count, with_yours, errors
     );
 
     // 5) Build account-level stats from room statistics
@@ -254,7 +239,7 @@ async fn crawl_rooms_parallel(
                     error_count += 1;
                     // Mark as error
                     let _ = db.set_crawl_status(&room_id, db::CrawlStatus::Error(e.to_string()));
-                    progress.println(&format!("  \x1b[31m✗\x1b[0m {} ({})", room_name, e));
+                    progress.println(&format!("  ✗ {} ({})", room_name, e));
                 } else {
                     success_count += 1;
                     // Mark as success and update event counts
@@ -262,16 +247,15 @@ async fn crawl_rooms_parallel(
                     let _ =
                         db.update_max_event_counts(&room_id, stats.total_events, stats.user_events);
 
-                    use progress::format_completed_room;
-                    let formatted = format_completed_room(
-                        &room_name,
-                        stats.total_events,
-                        stats.user_events,
-                        stats.oldest_ts,
-                        stats.newest_ts,
-                        stats.fully_crawled,
-                    );
-                    progress.println(&format!("  ✓ {}", formatted));
+                    // Only rooms you wrote in: the others would flood the output.
+                    if stats.user_events > 0 {
+                        let formatted = progress::format_completed_room(
+                            &room_name,
+                            stats.total_events,
+                            stats.user_events,
+                        );
+                        progress.println(&format!("  ✓ {}", formatted));
+                    }
 
                     // Collect room stats input for aggregation
                     if let (Some(room_type), Some(detailed)) = (room_type, detailed_stats) {
@@ -297,7 +281,7 @@ async fn crawl_rooms_parallel(
                     .ok()
                     .map(|n| n.to_string())
                     .unwrap_or_else(|| room.room_id().to_string());
-                progress.println(&format!("  \x1b[31m✗\x1b[0m {} ({})", room_name, e));
+                progress.println(&format!("  ✗ {} ({})", room_name, e));
             }
         }
 
