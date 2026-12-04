@@ -5,7 +5,7 @@
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::io::IsTerminal;
 
-use crate::timefmt::format_timestamp_opt;
+use crate::commands::status::truncate_middle;
 
 /// Maximum width for room names in progress display.
 const ROOM_NAME_WIDTH: usize = 38;
@@ -14,79 +14,24 @@ const ROOM_NAME_WIDTH: usize = 38;
 /// Called with (room_name, oldest_ts, newest_ts, total_events).
 pub type ProgressCallback = Box<dyn Fn(&str, Option<i64>, Option<i64>, usize)>;
 
-/// Truncates a string to a maximum width with middle ellipsis if needed.
-/// Preserves the start and end of the string for better readability.
-///
-/// # Examples
-/// - "Short name" (10 chars) → "Short name" (unchanged)
-/// - "Very long room name that exceeds limit" (40 chars, limit 20) → "Very long...eds limit" (20 chars)
-fn truncate_middle(s: &str, max_width: usize) -> String {
-    // Use character count, not byte length, because display width is measured in characters.
-    // Room names may contain emoji or other multi-byte Unicode, where .len() counts bytes
-    // but visual width is counted in characters (and format!("{:<width$}") aligns by characters).
-    let char_count = s.chars().count();
-    if char_count <= max_width {
-        // Pad to max_width for alignment
-        format!("{:<width$}", s, width = max_width)
-    } else {
-        // Truncate with middle ellipsis
-        let ellipsis = "…";
-        // Ellipsis is a single Unicode character, not 3 bytes.
-        let ellipsis_len = ellipsis.chars().count();
-        if max_width <= ellipsis_len {
-            // Edge case: max_width too small, just truncate end
-            let truncated: String = s.chars().take(max_width).collect();
-            format!("{:<width$}", truncated, width = max_width)
-        } else {
-            let available = max_width - ellipsis_len;
-            let start_len = available.div_ceil(2);
-            let end_len = available / 2;
-            // Collect characters instead of slicing bytes: s.chars().take/skip creates
-            // valid UTF-8 strings, whereas byte slicing with &s[..n] can panic on multi-byte boundaries.
-            let start: String = s.chars().take(start_len).collect();
-            let end: String = s.chars().skip(char_count - end_len).collect();
-            format!("{}{}{}", start, ellipsis, end)
-        }
-    }
-}
-
 /// Formats a completed room result on a single line.
 ///
-/// Example output:
-/// `Element iOS (OLD)                        12329 events from 2024-12-29 02:27 (5 from you) 💯`
-pub fn format_completed_room(
-    room_name: &str,
-    total_events: usize,
-    user_events: usize,
-    oldest_ts: Option<i64>,
-    newest_ts: Option<i64>,
-    fully_crawled: bool,
-) -> String {
-    let truncated_name = truncate_middle(room_name, ROOM_NAME_WIDTH);
-    let creation_marker = if fully_crawled { " 💯" } else { "" };
-
-    if let (Some(oldest), _) = (oldest_ts, newest_ts) {
-        // Format timestamp and truncate to minute precision
-        let oldest_full = format_timestamp_opt(Some(oldest));
-        let oldest_short = if oldest_full.len() >= 16 {
-            &oldest_full[..16]
-        } else {
-            &oldest_full
-        };
-
-        let user_events_str = if user_events > 0 {
-            format!(" ({} from you)", user_events)
-        } else {
-            String::new()
-        };
-
-        format!(
-            "{} {:>5} events from {}{}{}",
-            truncated_name, total_events, oldest_short, user_events_str, creation_marker
-        )
+/// Example output: `Element iOS (OLD)                         12 events · 5 from you`
+/// `total_events` counts the events inside the crawl window.
+pub fn format_completed_room(room_name: &str, total_events: usize, user_events: usize) -> String {
+    let unit = if total_events == 1 { "event" } else { "events" };
+    let from_you = if user_events > 0 {
+        format!(" · {} from you", user_events)
     } else {
-        truncated_name.to_string()
-    }
+        String::new()
+    };
+    format!(
+        "{} {:>5} {}{}",
+        truncate_middle(room_name, ROOM_NAME_WIDTH),
+        total_events,
+        unit,
+        from_you
+    )
 }
 
 /// Progress tracking for the entire crawl operation.
@@ -137,7 +82,6 @@ impl CrawlProgress {
     /// The spinner (if present) should be finished when the room completes.
     pub fn make_callback(&self, room_name: String) -> (ProgressCallback, Option<ProgressBar>) {
         let multi = self.multi.clone();
-        let overall = self.overall.clone();
 
         if self.is_tty {
             let Some(ref mp) = multi else {
@@ -151,11 +95,9 @@ impl CrawlProgress {
                 .template("  {spinner:.green} {msg}")
                 .unwrap()
                 .tick_chars("⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏");
-            let pb = if let Some(ref overall_bar) = overall {
-                mp.insert_before(overall_bar, ProgressBar::new_spinner())
-            } else {
-                mp.add(ProgressBar::new_spinner())
-            };
+            // Below the overall bar: the bar stays right under the finished
+            // rooms instead of jumping as rooms start and finish.
+            let pb = mp.add(ProgressBar::new_spinner());
             pb.set_style(style);
             pb.set_message(room_name.clone());
             pb.enable_steady_tick(std::time::Duration::from_millis(100));
@@ -164,20 +106,19 @@ impl CrawlProgress {
             let room_name_for_cb = room_name.clone();
             let callback = Box::new(
                 move |_name: &str, oldest: Option<i64>, _newest: Option<i64>, events: usize| {
-                    let truncated_name: String =
-                        truncate_middle(&room_name_for_cb, ROOM_NAME_WIDTH);
-                    let msg = if let Some(ts) = oldest {
-                        // Format timestamp and truncate to minute precision (remove seconds)
-                        let full_timestamp = format_timestamp_opt(Some(ts));
-                        let timestamp = if full_timestamp.len() >= 16 {
-                            &full_timestamp[..16] // "2025-03-26 15:20"
-                        } else {
-                            &full_timestamp
-                        };
-                        format!("{} {:>5} events from {}", truncated_name, events, timestamp)
-                    } else {
-                        format!("{} {:>5} events", truncated_name, events)
-                    };
+                    // How far back pagination got: shows progress in big rooms.
+                    let reached = oldest
+                        .map(|ts| {
+                            let full = crate::timefmt::format_timestamp_opt(Some(ts));
+                            format!(" · back to {}", full.chars().take(16).collect::<String>())
+                        })
+                        .unwrap_or_default();
+                    let msg = format!(
+                        "{} {:>5} events{}",
+                        truncate_middle(&room_name_for_cb, ROOM_NAME_WIDTH),
+                        events,
+                        reached
+                    );
                     pb_for_cb.set_message(msg);
                 },
             );
@@ -210,10 +151,9 @@ impl CrawlProgress {
     pub fn println(&self, msg: &str) {
         if self.is_tty {
             if let Some(ref mp) = self.multi {
-                // MultiProgress::println is safe to call from any thread and will
-                // render the message above the progress bars without causing
-                // duplicate lines.
-                let _ = mp.println(msg);
+                // suspend() clears the bars, prints, then redraws them: unlike
+                // MultiProgress::println, it does not pad the line with spaces.
+                mp.suspend(|| eprintln!("{}", msg));
             } else {
                 eprintln!("{}", msg);
             }
@@ -241,34 +181,26 @@ mod tests {
     }
 
     #[test]
-    fn test_truncate_middle_short() {
-        let s = "Short name";
-        let out = super::truncate_middle(s, 38);
-        assert!(out.starts_with("Short name"));
-        assert_eq!(out.chars().count(), 38);
-    }
-
-    #[test]
-    fn test_truncate_middle_long_unicode() {
-        let s = "Very long room name 🚀 that exceeds limit";
-        let out = super::truncate_middle(s, 20);
-        assert!(out.contains('…'));
-        assert_eq!(out.chars().count(), 20);
-    }
-
-    #[test]
     fn test_format_completed_room_basic() {
-        let out =
-            super::format_completed_room("Room", 123, 0, Some(1_735_689_600_000), None, false);
+        let out = super::format_completed_room("Room", 123, 0);
         assert!(out.starts_with("Room"));
-        assert!(out.contains("123 events"));
-        assert!(!out.contains("from you"));
+        assert!(out.ends_with("123 events"));
     }
 
     #[test]
-    fn test_format_completed_room_with_user_events_and_creation() {
-        let out = super::format_completed_room("Room", 5, 2, Some(1_735_689_600_000), None, true);
-        assert!(out.contains("(2 from you)"));
-        assert!(out.contains("💯"));
+    fn test_format_completed_room_singular_with_user_events() {
+        let out = super::format_completed_room("Room", 1, 1);
+        assert!(out.ends_with("1 event · 1 from you"));
+    }
+
+    #[test]
+    fn test_format_completed_room_aligns_wide_names() {
+        // Emoji take 2 columns: names are padded by display width, not chars.
+        let plain = super::format_completed_room("ab", 1, 0);
+        let emoji = super::format_completed_room("🚀", 1, 0);
+        assert_eq!(
+            unicode_width::UnicodeWidthStr::width(plain.as_str()),
+            unicode_width::UnicodeWidthStr::width(emoji.as_str())
+        );
     }
 }

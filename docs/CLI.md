@@ -19,7 +19,7 @@ my logout [--user-id <@alice:example.org>]
 - Prompts for homeserver, username and password to add a new account. The homeserver can be left empty when the user ID is complete (`@alice:example.org`).
 - Stores credentials locally in `.my/accounts/<account>/meta/credentials.json` with restricted permissions (owner read/write only on Unix).
 - Persists session metadata to `.my/accounts/<account>/meta/session.json` and restores sessions automatically on subsequent runs.
-- If cross-signing is enabled and the new device is unverified, offers SAS emoji verification or guidance for recovery-key verification.
+- If cross-signing is enabled and the new device is unverified, offers emoji verification (the request goes to all your other devices, like Element), the recovery key, or skipping.
 - Supports multiple accounts: run `my login` again to add another.
 
 **Logout Behavior:**
@@ -105,11 +105,12 @@ my status [--list] [--user-id <@alice:example.org>]
 
 **Behavior:**
 
-Without `--list`, for each selected account:
-- Account directory
-- Whether `meta/session.json` and `meta/credentials.json` exist, and whether the DB passphrase and access token are stored
-- Cross-signing status (restores the SDK client)
-- Number of crawled rooms and fully crawled rooms
+Without `--list`, for each selected account (printed to stdout):
+- User ID and account directory
+- `✓ Session and credentials`, or `✗ Missing: …` naming what is missing
+- Whether this device is verified (restores the SDK client); an unverified device gets a hint: `my logout`, then `my login`
+- Number of crawled rooms, and how many were crawled back to their creation
+- Crawled history: oldest to newest crawled event
 
 With `--list`:
 - Shows all rooms with their crawl metadata.
@@ -151,7 +152,8 @@ my crawl <window> [--user-id <@alice:example.org>]
 - **Stage 1:** Discovers rooms via sliding sync (growing mode, batch size 50, 1 event per room to capture latest).
 - **Stage 2:** Paginates backward through historical events for rooms that need data within the window (batches of 100, parallel with 8 concurrent rooms).
 - **Stage 3:** Builds account-level statistics from crawled events and saves to `.my/accounts/<account>/stats-<window>.json`.
-- Shows live progress with animated spinners per room and sticky overall counter.
+- Shows live progress: an overall bar, then one spinner per room being crawled with its event count and how far back it has fetched. Lists each room you wrote in during the window (`N events · M from you`, counted inside the window), then a summary line.
+- Progress goes to stderr; the stats and report paths go to stdout.
 - Stores all events in the SDK's encrypted SQLite database automatically.
 - Generates comprehensive statistics (temporal activity, room rankings, reactions, etc.) saved as JSON.
 
@@ -193,7 +195,7 @@ my crawl 2026 --user-id @alice:example.org
 
 ### `reset`
 
-Clear all crawl metadata and SDK data while preserving account credentials. This is useful for troubleshooting, testing fresh crawls, or resetting after SDK database corruption. **Note:** This does not log you out—credentials remain intact.
+Delete crawled data (crawl metadata, SDK room state, event and media caches) so the next crawl refetches it. Asks for confirmation. Keeps credentials and this device's encryption keys: the device stays logged in and verified.
 
 **Usage:**
 ```bash

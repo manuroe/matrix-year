@@ -9,27 +9,17 @@ use std::fs;
 use std::path::Path;
 use url::Url;
 
-use crate::commands::login::{account_id_to_dirname, prompt, resolve_data_root, SessionMetaFile};
+use crate::commands::login::{account_id_to_dirname, confirm, resolve_data_root, SessionMetaFile};
 
 pub async fn run(user_id_flag: Option<String>) -> Result<()> {
     let data_root = resolve_data_root()?;
     let accounts_root = data_root.join("accounts");
 
-    if !accounts_root.exists() {
-        eprintln!("No accounts found.");
-        return Ok(());
-    }
-
-    // List existing accounts
-    let mut existing_accounts = Vec::new();
-    for entry in fs::read_dir(&accounts_root)? {
-        let entry = entry?;
-        if entry.file_type()?.is_dir() {
-            let dirname = entry.file_name().to_string_lossy().to_string();
-            let uid = dirname.replace('_', ":");
-            existing_accounts.push(uid);
-        }
-    }
+    let existing_accounts: Vec<String> =
+        crate::account_selector::AccountSelector::discover_accounts()?
+            .into_iter()
+            .map(|(uid, _)| uid)
+            .collect();
 
     if existing_accounts.is_empty() {
         eprintln!("No accounts found.");
@@ -72,8 +62,7 @@ pub async fn run(user_id_flag: Option<String>) -> Result<()> {
             eprintln!("  - {}", account);
         }
     }
-    let confirm = prompt("Proceed? [y/N]: ")?;
-    if !matches!(confirm.trim(), "y" | "Y") {
+    if !confirm("Proceed?")? {
         eprintln!("Logout cancelled.");
         return Ok(());
     }
@@ -97,29 +86,23 @@ pub async fn logout(accounts_root: std::path::PathBuf, account_id: &str) -> Resu
     // Try to logout from the homeserver first
     if let Err(e) = logout_from_homeserver(account_id, &account_dir).await {
         eprintln!(
-            "Warning: Failed to logout from homeserver for {}:",
-            account_id
+            "⚠ Could not log out {} on the homeserver: {:#}. Removing local data anyway.",
+            account_id, e
         );
-        eprintln!("  → {:#}", e);
-        eprintln!("Continuing with local cleanup...");
     }
 
     // Remove credentials using the abstraction
     match crate::secrets::AccountSecretsStore::new(account_id) {
         Ok(mut secrets_store) => {
             if let Err(e) = secrets_store.delete_all() {
-                eprintln!(
-                    "[warn] Failed to delete credentials for {}: {:#}",
-                    account_id, e
-                );
+                eprintln!("⚠ Failed to delete credentials for {}: {:#}", account_id, e);
             }
         }
         Err(e) => {
             eprintln!(
-                "[warn] Failed to initialize credentials store for {}: {:#}",
+                "⚠ Failed to open credentials store for {}: {:#}. Skipping credentials deletion.",
                 account_id, e
             );
-            eprintln!("[warn] Skipping credentials deletion and continuing logout...");
         }
     }
 

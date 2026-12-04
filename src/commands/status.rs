@@ -113,7 +113,7 @@ pub async fn list_rooms(account_id: &str) -> Result<()> {
         names
     };
 
-    eprintln!("Rooms for {}:\n", account_id);
+    println!("Rooms for {}:\n", account_id);
 
     // Print each room with its status
     for metadata in rooms {
@@ -138,7 +138,7 @@ pub async fn list_rooms(account_id: &str) -> Result<()> {
                 String::new()
             };
 
-            eprintln!(
+            println!(
                 "  {} {} {:>5} events from {}{}{}",
                 status_symbol,
                 truncated_name,
@@ -148,7 +148,7 @@ pub async fn list_rooms(account_id: &str) -> Result<()> {
                 creation_marker
             );
         } else {
-            eprintln!("  {} {}", status_symbol, truncated_name);
+            println!("  {} {}", status_symbol, truncated_name);
         }
     }
 
@@ -160,7 +160,7 @@ pub async fn list_rooms(account_id: &str) -> Result<()> {
 /// Uses Unicode display width (columns) rather than character count, accounting for
 /// emoji (2 columns), CJK characters, and zero-width joiners. Always returns a string
 /// padded to exactly `max_width` display columns for proper text alignment.
-fn truncate_middle(s: &str, max_width: usize) -> String {
+pub(crate) fn truncate_middle(s: &str, max_width: usize) -> String {
     let display_width = UnicodeWidthStr::width(s);
 
     if display_width <= max_width {
@@ -348,123 +348,73 @@ pub async fn run(user_id_flag: Option<String>, list: bool) -> Result<()> {
     let accounts = selector.select_accounts(user_id_flag, true)?;
 
     for (account_id, account_dir) in &accounts {
-        println!("\nAccount: {}", account_id);
+        println!("\n{} ({})", account_id, account_dir.display());
         if !account_dir.exists() {
-            println!("  [!] Account directory missing: {}", account_dir.display());
+            println!("  ✗ Account directory missing");
             continue;
         }
-        println!("  Directory: {}", account_dir.display());
 
-        // Use check_account_status to get all status info
         match check_account_status(account_dir, account_id).await {
             Ok(status) => {
-                println!(
-                    "  meta/session.json: {}",
-                    if status.session_exists {
-                        "OK"
-                    } else {
-                        "MISSING"
-                    }
-                );
-                println!(
-                    "  meta/credentials.json: {}",
-                    if status.credentials_exists {
-                        "OK"
-                    } else {
-                        "MISSING"
-                    }
-                );
-                println!(
-                    "  Credentials: db_passphrase: {}",
-                    if status.db_passphrase_exists {
-                        "OK"
-                    } else {
-                        "MISSING"
-                    }
-                );
-                println!(
-                    "               access_token: {}",
-                    if status.access_token_exists {
-                        "OK"
-                    } else {
-                        "MISSING"
-                    }
-                );
-                println!("  Cross-signing: {}", status.cross_signing_status);
+                let missing: Vec<&str> = [
+                    (status.session_exists, "meta/session.json"),
+                    (status.credentials_exists, "meta/credentials.json"),
+                    (status.db_passphrase_exists, "store passphrase"),
+                    (status.access_token_exists, "access token"),
+                ]
+                .into_iter()
+                .filter(|(ok, _)| !ok)
+                .map(|(_, name)| name)
+                .collect();
+                if missing.is_empty() {
+                    println!("  ✓ Session and credentials");
+                } else {
+                    println!("  ✗ Missing: {}", missing.join(", "));
+                }
+                if status.cross_signing_status.starts_with('✗') {
+                    println!(
+                        "  {} (to verify: `my logout`, then `my login`)",
+                        status.cross_signing_status
+                    );
+                } else {
+                    println!("  {}", status.cross_signing_status);
+                }
             }
-            Err(_) => {
-                // Fallback: just check files exist
-                let meta_dir = account_dir.join("meta");
-                let session_path = meta_dir.join("session.json");
-                let cred_path = meta_dir.join("credentials.json");
-                println!(
-                    "  meta/session.json: {}",
-                    if session_path.exists() {
-                        "OK"
-                    } else {
-                        "MISSING"
-                    }
-                );
-                println!(
-                    "  meta/credentials.json: {}",
-                    if cred_path.exists() { "OK" } else { "MISSING" }
-                );
-                println!("  Credentials: ERROR (failed to load)");
-            }
+            Err(e) => println!("  ✗ Credentials failed to load: {:#}", e),
         }
 
-        // Display SDK coverage stats
-        match db::CrawlDb::init(account_dir) {
-            Ok(db) => {
-                match db.room_count() {
-                    Ok(count) => {
-                        println!("  Crawled rooms: {}", count);
-                    }
-                    Err(e) => {
-                        eprintln!("  Error reading room count: {}", e);
-                    }
-                }
-
-                match db.fully_crawled_room_count() {
-                    Ok(count) => {
-                        println!("  Fully crawled rooms: {}", count);
-                    }
-                    Err(e) => {
-                        eprintln!("  Error reading fully crawled count: {}", e);
-                    }
-                }
-
-                match db.get_time_window() {
-                    Ok(Some(window)) => {
-                        let start_str = match window.window_start {
-                            None => {
-                                // All rooms fully crawled, use account creation time
-                                window
-                                    .account_creation_ts
-                                    .map(|ts| {
-                                        format!("account creation [{}]", format_timestamp(ts))
-                                    })
-                                    .unwrap_or_else(|| "account creation [unknown]".to_string())
-                            }
-                            Some(ts) => format_timestamp(ts),
-                        };
-                        let end_str = window
-                            .window_end
-                            .map(format_timestamp)
-                            .unwrap_or_else(|| "unknown".to_string());
-                        println!("  Data window: {} to {}", start_str, end_str);
-                    }
-                    Ok(None) => {
-                        println!("  Data window: (no data crawled)");
-                    }
-                    Err(e) => {
-                        eprintln!("  Error reading time window: {}", e);
-                    }
-                }
-            }
+        // Crawl coverage
+        let db = match db::CrawlDb::init(account_dir) {
+            Ok(db) => db,
             Err(e) => {
-                eprintln!("  Error loading crawl database: {}", e);
+                eprintln!("  ✗ Error loading crawl database: {}", e);
+                continue;
             }
+        };
+        match (db.room_count(), db.fully_crawled_room_count()) {
+            (Ok(rooms), Ok(full)) => {
+                println!("  {} rooms crawled, {} back to their creation", rooms, full)
+            }
+            (Err(e), _) | (_, Err(e)) => eprintln!("  ✗ Error reading room counts: {}", e),
+        }
+        match db.get_time_window() {
+            Ok(Some(window)) => {
+                let start_str = match window.window_start {
+                    // All rooms fully crawled, use account creation time
+                    None => window
+                        .account_creation_ts
+                        .map(|ts| format!("account creation ({})", format_timestamp(ts)))
+                        .unwrap_or_else(|| "account creation".to_string()),
+                    Some(ts) => format_timestamp(ts),
+                };
+                let end_str = window
+                    .window_end
+                    .map(format_timestamp)
+                    .unwrap_or_else(|| "unknown".to_string());
+                println!("  Crawled history: {} → {}", start_str, end_str);
+            }
+            Ok(None) => println!("  Crawled history: none yet"),
+            Err(e) => eprintln!("  ✗ Error reading crawled history: {}", e),
         }
     }
     Ok(())

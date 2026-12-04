@@ -1,10 +1,8 @@
 use anyhow::{Context, Result};
 use matrix_sdk::{AuthSession, Client};
 use rand::{distr::Alphanumeric, RngExt};
-use rpassword::prompt_password;
 use std::env;
 use std::fs;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -23,17 +21,11 @@ pub async fn run(user_id_flag: Option<String>) -> Result<()> {
 
     // List existing accounts for information when no --user-id provided
     if user_id_flag.is_none() {
-        let mut existing_accounts = Vec::new();
-        if accounts_root.exists() {
-            for entry in fs::read_dir(&accounts_root)? {
-                let entry = entry?;
-                if entry.file_type()?.is_dir() {
-                    let dirname = entry.file_name().to_string_lossy().to_string();
-                    let uid = dirname.replace('_', ":");
-                    existing_accounts.push(uid);
-                }
-            }
-        }
+        let existing_accounts: Vec<String> =
+            crate::account_selector::AccountSelector::discover_accounts()?
+                .into_iter()
+                .map(|(uid, _)| uid)
+                .collect();
 
         if !existing_accounts.is_empty() {
             eprintln!("Existing accounts:");
@@ -59,9 +51,9 @@ pub async fn run(user_id_flag: Option<String>) -> Result<()> {
     maybe_verify_device(&client).await?;
 
     if restored {
-        eprintln!("Session restored for {}", account_id);
+        eprintln!("✓ Session restored for {}", account_id);
     } else {
-        eprintln!("Logged in and stored credentials for {}", account_id);
+        eprintln!("✓ Logged in as {}", account_id);
     }
 
     // Gracefully shut down the client and give background tasks time to complete
@@ -76,21 +68,25 @@ async fn login_interactive(
     accounts_root: &Path,
 ) -> Result<(Client, String, bool)> {
     // Prompt for credentials in the correct order: server, user id, password
-    let server = prompt(
-        "Server (e.g., matrix.org or https://matrix.example.org; empty to use the user ID's): ",
-    )?;
+    let server = inquire::Text::new("Server:")
+        .with_help_message(
+            "e.g. matrix.org or https://matrix.example.org; empty to use the user ID's",
+        )
+        .prompt()?;
     let server_trim = server.trim();
 
     // Use provided user_id or prompt for it
     let user_input = match user_id_flag {
         Some(uid) => uid,
         None => {
-            let input = prompt("User ID or username (e.g., @alice:example.org or alice): ")?;
+            let input = inquire::Text::new("User ID or username:")
+                .with_help_message("e.g. @alice:example.org or alice")
+                .prompt()?;
             input.trim().to_owned()
         }
     };
 
-    let password = prompt_password("Password: ")?;
+    let password = prompt_secret("Password:")?;
 
     login_with_credentials(server_trim, &user_input, &password, accounts_root).await
 }
@@ -238,17 +234,6 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
         .user_id()
         .context("no user id after login")?
         .to_owned();
-    let own_device = client
-        .encryption()
-        .get_own_device()
-        .await
-        .context("failed to get own device")?;
-
-    let is_verified = own_device
-        .as_ref()
-        .map(|d| d.is_verified())
-        .unwrap_or(false);
-
     // Check if the account has cross-signing set up by fetching the user identity
     // This queries the server for the user's cross-signing keys
     let user_identity = client
@@ -256,8 +241,6 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
         .get_user_identity(&user_id)
         .await
         .context("failed to get user identity")?;
-
-    let account_has_cross_signing = user_identity.is_some();
 
     // Also check if secret storage (recovery) is available
     let secret_storage_available = client
@@ -276,15 +259,6 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
 
     let xsign_local = xsign.has_master && xsign.has_self_signing && xsign.has_user_signing;
 
-    eprintln!("Cross-signing status:");
-    eprintln!("  Account has cross-signing: {}", account_has_cross_signing);
-    eprintln!("  Secret storage enabled: {}", secret_storage_available);
-    eprintln!(
-        "  Local keys available: master={}, self={}, user={}",
-        xsign.has_master, xsign.has_self_signing, xsign.has_user_signing
-    );
-    eprintln!("  Device verified: {}", is_verified);
-
     // If secret storage is enabled, that means cross-signing is set up and we should prompt
     if secret_storage_available && !xsign_local {
         loop {
@@ -293,62 +267,63 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
             );
 
             let options = vec![
-                "Emoji verification - Compare emojis with another trusted device",
+                "Emoji verification, with one of your other devices",
                 "Recovery key",
-                "Skip verification (⚠️  other Matrix clients may complain about unverified devices)",
+                "Skip verification",
             ];
 
             let choice = inquire::Select::new("Choose verification method:", options).prompt()?;
 
             match choice {
-                "Emoji verification - Compare emojis with another trusted device" => {
-                        // Like Element: a request to our own identity goes to all our
-                        // devices over to-device messages; the first to accept wins.
-                        // Never another user's identity: the SDK would create a DM.
-                        let Some(identity) = user_identity.as_ref() else {
-                            eprintln!("No cross-signing identity found. Please choose the recovery key method.");
-                            continue;
-                        };
+                "Emoji verification, with one of your other devices" => {
+                    // Like Element: a request to our own identity goes to all our
+                    // devices over to-device messages; the first to accept wins.
+                    // Never another user's identity: the SDK would create a DM.
+                    let Some(identity) = user_identity.as_ref() else {
+                        eprintln!(
+                            "✗ No cross-signing identity found. Use the recovery key instead."
+                        );
+                        continue;
+                    };
 
-                        let req = identity
-                            .request_verification_with_methods(vec![
-                                matrix_sdk::ruma::events::key::verification::VerificationMethod::SasV1,
-                            ])
-                            .await
-                            .context("failed to request verification")?;
+                    let req = identity
+                        .request_verification_with_methods(vec![
+                            matrix_sdk::ruma::events::key::verification::VerificationMethod::SasV1,
+                        ])
+                        .await
+                        .context("failed to request verification")?;
 
-                        eprintln!("\nAccept the verification request on one of your other devices...");
-                        match verify_with_sas(client, req).await {
-                            Ok(true) => {
-                                eprintln!("✓ Device verified via SAS.");
-                                break;
-                            }
-                            Ok(false) => eprintln!("SAS verification cancelled."),
-                            Err(e) => eprintln!("SAS verification failed: {:#}", e),
-                        }
-                    }
-                    "Recovery key" => {
-                        let key = prompt("\nEnter your recovery key: ")?;
-                        verify_with_recovery_key(client, key.trim()).await?;
-                        break;
-                    }
-                    "Skip verification (⚠️  other Matrix clients may complain about unverified devices)" => {
-                        eprintln!("\n⚠️  WARNING: Device will be unverified");
-                        eprintln!("Other Matrix clients may flag this device as unverified, which could be");
-                        eprintln!("perceived as a security risk. See:");
-                        eprintln!("  https://element.io/blog/verifying-your-devices-is-becoming-mandatory-2");
-                        eprintln!("\nYou can verify this device later by running:");
-                        eprintln!("  my status");
-                        let confirm = prompt("\nProceed without verification? [y/N]: ")?;
-                        if matches!(confirm.trim(), "y" | "Y") {
-                            eprintln!("Skipped device verification.");
+                    eprintln!("\nAccept the verification request on one of your other devices...");
+                    match verify_with_sas(client, req).await {
+                        Ok(true) => {
+                            eprintln!("✓ Device verified");
                             break;
-                        } else {
-                            eprintln!("Returning to verification method selection...");
                         }
+                        Ok(false) => eprintln!("Emoji verification cancelled."),
+                        Err(e) => eprintln!("✗ Emoji verification failed: {:#}", e),
                     }
-                    _ => {}
                 }
+                "Recovery key" => {
+                    let key = prompt_secret("Recovery key:")?;
+                    verify_with_recovery_key(client, key.trim()).await?;
+                    break;
+                }
+                "Skip verification" => {
+                    eprintln!("\n⚠ This device will stay unverified.");
+                    eprintln!("Other Matrix clients may flag it as a security risk. See:");
+                    eprintln!(
+                        "  https://element.io/blog/verifying-your-devices-is-becoming-mandatory-2"
+                    );
+                    eprintln!("To verify it later, run `my logout`, then `my login`.");
+                    if confirm("Proceed without verification?")? {
+                        eprintln!("Skipped device verification.");
+                        break;
+                    } else {
+                        eprintln!("Returning to verification method selection...");
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -436,8 +411,7 @@ async fn run_sas_flow(
                     .collect::<Vec<_>>()
                     .join("  ");
                 eprintln!("\n🔐 Compare these emojis on both devices:\n   {}\n", line);
-                let answer = prompt("Do they match? [y/N]: ")?;
-                if matches!(answer.trim(), "y" | "Y") {
+                if confirm("Do they match?")? {
                     sas.confirm().await.context("failed to confirm SAS")?;
                     eprintln!("Waiting for the other device to confirm...");
                 } else {
@@ -471,7 +445,7 @@ pub async fn verify_with_recovery_key(client: &Client, recovery_key: &str) -> Re
         .await
         .context("Failed to unlock secret storage. Please check your recovery key.")?;
 
-    eprintln!("✓ Device verified using recovery key");
+    eprintln!("✓ Device verified");
 
     // A sync sends the SDK's queued requests: this device's keys, if no sync
     // ran since login, and its new cross-signature. Without them the server,
@@ -496,12 +470,17 @@ pub fn account_id_to_dirname(user_id: &str) -> String {
     user_id.replace(':', "_")
 }
 
-pub fn prompt(msg: &str) -> Result<String> {
-    print!("{}", msg);
-    io::stdout().flush().ok();
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-    Ok(input)
+/// Yes/no question, defaulting to no.
+pub fn confirm(msg: &str) -> Result<bool> {
+    Ok(inquire::Confirm::new(msg).with_default(false).prompt()?)
+}
+
+/// Hidden input for secrets (password, recovery key): masked, never echoed.
+fn prompt_secret(msg: &str) -> Result<String> {
+    Ok(inquire::Password::new(msg)
+        .without_confirmation()
+        .with_display_mode(inquire::PasswordDisplayMode::Masked)
+        .prompt()?)
 }
 
 fn generate_passphrase() -> String {

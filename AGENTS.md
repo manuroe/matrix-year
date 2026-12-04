@@ -48,7 +48,7 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
     └── stats-<window>.json           # crawl output, render input
 ```
 
-`my reset` deletes `db.sqlite` and `sdk/`, keeps `meta/`. `my logout` deletes the whole account dir.
+`my reset` deletes `db.sqlite` and the SDK state, event-cache and media stores; it keeps `meta/` and `sdk/matrix-sdk-crypto.sqlite3` (this device's keys: deleting them breaks the still-logged-in device). `my logout` deletes the whole account dir.
 
 ## Code map
 
@@ -106,7 +106,7 @@ Live login/E2EE integration test (needs a real account in `.env`, from `.env.tem
 
 Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
 
-- Renderers `html`, `gif`, `json` (only `md` exists); renderer themes and minimal/`full` modes (stats_spec refers to `full` mode).
+- Renderers `html`, `gif` (only `md` exists; no `json` renderer: the stats file is the JSON output); renderer themes and minimal/`full` modes (stats_spec refers to `full` mode).
 - `fun` stats section (`stats_builder` emits `fun: None`).
 - Stats cache in SQLite (`stats.sqlite`) instead of recomputing on every crawl.
 - `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).

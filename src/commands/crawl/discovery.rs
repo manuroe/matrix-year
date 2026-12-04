@@ -7,7 +7,7 @@ use futures_util::StreamExt;
 use matrix_sdk::ruma::events::StateEventType;
 use std::path::Path;
 
-use super::types::{RoomInfo, RoomJoinState};
+use super::types::RoomInfo;
 
 /// State event types needed for room list sync.
 /// Inspired by: https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-ui-0.16.0/crates/matrix-sdk-ui/src/room_list_service/mod.rs#L81
@@ -97,13 +97,15 @@ pub async fn fetch_room_list_via_sliding_sync(
 
     // Receive-only extensions: to-device + E2EE deliver room keys and keep this
     // device's one-time keys topped up (otherwise new messages stay undecryptable);
-    // account data delivers `m.direct`, which `Room::is_direct()` needs.
+    // account data delivers `m.direct`, which `Room::compute_is_dm()` needs.
     // This is the process's only E2EE sliding sync, as the SDK requires.
+    // No `share_pos()`: it persists `pos` in the crypto store, so a run after
+    // `my reset` (which keeps that store) got only changes since the previous
+    // run and found no rooms. A fresh session per crawl returns the whole list.
     let sliding = client
         .sliding_sync("my-all")?
         .add_cached_list(list_builder)
         .await?
-        .share_pos()
         .poll_timeout(std::time::Duration::from_secs(0))
         .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
         .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))
@@ -123,14 +125,12 @@ pub async fn fetch_room_list_via_sliding_sync(
     let sync_stream = sliding.sync();
     futures_util::pin_mut!(sync_stream);
 
-    let mut sync_count = 0;
+    // Hidden automatically when stderr is not a terminal.
+    let spinner = indicatif::ProgressBar::new_spinner().with_message("Syncing room list…");
+    spinner.enable_steady_tick(std::time::Duration::from_millis(100));
+
     while let Some(result) = sync_stream.next().await {
-        if let Err(e) = result {
-            eprintln!("\n❌ Sync error details: {:#}", e);
-            return Err(e).context("Sync failed");
-        }
-        sync_count += 1;
-        eprintln!("  🔄 Sync #{} completed", sync_count);
+        result.context("Room list sync failed")?;
         if matches!(list.state(), SlidingSyncListLoadingState::FullyLoaded) {
             break;
         }
@@ -139,13 +139,12 @@ pub async fn fetch_room_list_via_sliding_sync(
     // One more iteration drains to-device messages (room keys) queued behind the room list.
     if let Some(result) = sync_stream.next().await {
         result.context("Final sync iteration failed")?;
-        eprintln!("  🔄 Final sync iteration completed");
     }
+    spinner.finish_and_clear();
 
     // Extract room list with latest events
     let mut room_list = Vec::new();
 
-    eprintln!("🔍 Extracting room list...");
     let event_cache = client.event_cache().context("Event cache is disabled")?;
     for room in client.joined_rooms() {
         // Spaces hold no conversation; crawling them only costs requests.
@@ -170,10 +169,8 @@ pub async fn fetch_room_list_via_sliding_sync(
             room_id,
             last_event_id: last_event.as_ref().map(|(id, _)| id.clone()),
             last_event_ts: last_event.map(|(_, ts)| ts),
-            join_state: RoomJoinState::Joined,
         });
     }
 
-    eprintln!("  ✓ Extracted {} rooms", room_list.len());
     Ok(room_list)
 }

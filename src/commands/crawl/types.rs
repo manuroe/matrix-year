@@ -2,18 +2,6 @@
 
 use std::collections::HashMap;
 
-/// Represents the join state of a room.
-#[derive(Clone, Debug)]
-pub enum RoomJoinState {
-    Joined,
-    #[allow(dead_code)]
-    Left,
-    #[allow(dead_code)]
-    Invited,
-    #[allow(dead_code)]
-    JoinedSpace,
-}
-
 /// Metadata about a room discovered during room list sync.
 ///
 /// Contains the latest event information needed for crawl decision-making
@@ -23,7 +11,6 @@ pub struct RoomInfo {
     pub room_id: String,
     pub last_event_id: Option<String>,
     pub last_event_ts: Option<i64>,
-    pub join_state: RoomJoinState,
 }
 
 /// Statistics collected while crawling a single room's events.
