@@ -221,6 +221,7 @@ Public rooms are **included**. Crawl and computation only consider **messages se
 Rules for `messages_by_room_type` (recommended):
 - Counts represent **messages sent by the account** in the window
 - Keys: `dm`, `private`, `public` (integers ≥ 0)
+- A room is a `dm` as Element X counts it: listed in the account's `m.direct` and with at most 2 active members (`DmRoomDefinition::TwoMembers`); otherwise `public` if its join rule is public, else `private`
 - Sum must equal `summary.messages_sent`
 - Renderers may omit this in non-`full` modes
 

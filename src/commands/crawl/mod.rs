@@ -405,14 +405,14 @@ pub enum RoomType {
 /// Classifies a room as DM, public, or private.
 ///
 /// Uses the Matrix SDK's direct-message flag and join rules to determine room type:
-/// - DM: room is marked as a direct message (`is_direct() == true`)
+/// - DM: as Element X counts it (`m.direct` and at most 2 active members, see
+///   `sdk::client_builder`)
 /// - Public: join_rules = public
 /// - Private: everything else (non-public rooms that are not marked as DMs)
 async fn classify_room_type(room: &matrix_sdk::Room) -> Result<RoomType> {
     use matrix_sdk::ruma::events::room::join_rules::JoinRule;
 
-    // Check if room is explicitly marked as a direct message
-    if room.is_direct().await? {
+    if room.compute_is_dm().await? {
         return Ok(RoomType::Dm);
     }
 

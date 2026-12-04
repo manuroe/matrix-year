@@ -22,12 +22,15 @@ const MIN_SYNC_ITERATIONS_FOR_VERIFICATION: usize = 3;
 
 /// Client builder shared by every command: SQLite store plus E2EE settings.
 ///
-/// The settings equal the SDK defaults today; they are spelled out so a future
-/// default change cannot make `my` create cross-signing or a key backup
+/// The E2EE settings equal the SDK defaults today; they are spelled out so a
+/// future default change cannot make `my` create cross-signing or a key backup
 /// (golden rule 2). Room keys are downloaded explicitly, per room, by the crawl.
+///
+/// DMs follow Element X: listed in `m.direct` and at most 2 active members.
 pub fn client_builder(sdk_store_dir: PathBuf, passphrase: &str) -> ClientBuilder {
     Client::builder()
         .sqlite_store(sdk_store_dir, Some(passphrase))
+        .dm_room_definition(matrix_sdk_base::DmRoomDefinition::TwoMembers)
         .with_encryption_settings(EncryptionSettings {
             auto_enable_cross_signing: false,
             auto_enable_backups: false,

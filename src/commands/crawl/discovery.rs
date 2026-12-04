@@ -97,7 +97,7 @@ pub async fn fetch_room_list_via_sliding_sync(
 
     // Receive-only extensions: to-device + E2EE deliver room keys and keep this
     // device's one-time keys topped up (otherwise new messages stay undecryptable);
-    // account data delivers `m.direct`, which `Room::is_direct()` needs.
+    // account data delivers `m.direct`, which `Room::compute_is_dm()` needs.
     // This is the process's only E2EE sliding sync, as the SDK requires.
     let sliding = client
         .sliding_sync("my-all")?
