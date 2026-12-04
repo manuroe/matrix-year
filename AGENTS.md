@@ -88,7 +88,6 @@ Live login/E2EE integration test (needs a real account in `.env`, from `.env.tem
 
 - One commit per logically independent change; `cargo fmt` fixes go in their own `chore: apply cargo fmt` commit.
 - Update `docs/CLI.md` for user-facing changes and this file for new invariants or gotchas.
-- Append a section to [docs/PROMPTS.md](docs/PROMPTS.md): PR title as heading, the session's user prompts in order. Show it to the user and wait for their go-ahead before opening the PR.
 - Review comments: one commit per comment, then reply on the thread with the fixing SHA.
 
 ## Not implemented yet
