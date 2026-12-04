@@ -76,7 +76,9 @@ async fn login_interactive(
     accounts_root: &Path,
 ) -> Result<(Client, String, bool)> {
     // Prompt for credentials in the correct order: server, user id, password
-    let server = prompt("Server (e.g., matrix.org or https://matrix.example.org): ")?;
+    let server = prompt(
+        "Server (e.g., matrix.org or https://matrix.example.org; empty to use the user ID's): ",
+    )?;
     let server_trim = server.trim();
 
     // Use provided user_id or prompt for it
@@ -101,6 +103,15 @@ pub async fn login_with_credentials(
     password: &str,
     accounts_root: &Path,
 ) -> Result<(Client, String, bool)> {
+    // An empty server field falls back to the server part of a full user ID.
+    let server = match (server, user_input.split_once(':')) {
+        ("", Some((_, user_server))) if user_input.starts_with('@') => user_server,
+        _ => server,
+    };
+    if server.is_empty() {
+        anyhow::bail!("Server is required unless the user ID is complete (@alice:example.org)");
+    }
+
     // Extract actual user ID if it's a full ID, otherwise we'll get it after login
     let account_id_hint = if user_input.starts_with('@') && user_input.contains(':') {
         user_input.to_string()
@@ -110,6 +121,32 @@ pub async fn login_with_credentials(
     };
 
     let account_dir = accounts_root.join(account_id_to_dirname(&account_id_hint));
+    let created_dir = !account_dir.exists();
+    let result = login_into_dir(
+        server,
+        user_input,
+        password,
+        accounts_root,
+        &account_dir,
+        &account_id_hint,
+    )
+    .await;
+    // A failed login (wrong server or password) must not leave an account behind.
+    // Only a dir this login created is removed: an existing account keeps its files.
+    if result.is_err() && created_dir {
+        let _ = fs::remove_dir_all(&account_dir);
+    }
+    result
+}
+
+async fn login_into_dir(
+    server: &str,
+    user_input: &str,
+    password: &str,
+    accounts_root: &Path,
+    account_dir: &Path,
+    account_id_hint: &str,
+) -> Result<(Client, String, bool)> {
     fs::create_dir_all(account_dir.join("meta"))?;
 
     let sdk_store_dir = account_dir.join("sdk");
@@ -177,7 +214,7 @@ pub async fn login_with_credentials(
         let correct_account_dir = accounts_root.join(account_id_to_dirname(&actual_user_id));
 
         if correct_account_dir != account_dir && !correct_account_dir.exists() {
-            fs::rename(&account_dir, &correct_account_dir).with_context(|| {
+            fs::rename(account_dir, &correct_account_dir).with_context(|| {
                 format!(
                     "Failed to move account directory from {} to {}",
                     account_dir.display(),
@@ -483,5 +520,36 @@ fn candidate_from_input(server_trim: &str) -> String {
             .unwrap_or_else(|| server_trim.to_owned())
     } else {
         server_trim.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn empty_server_needs_a_full_user_id() {
+        let root = tempfile::tempdir().unwrap();
+        let err = login_with_credentials("", "alice", "pw", root.path())
+            .await
+            .err()
+            .unwrap();
+        assert!(err.to_string().contains("Server is required"));
+        assert!(!root.path().join("@alice_").exists());
+    }
+
+    #[tokio::test]
+    async fn failed_login_leaves_no_account_dir() {
+        let root = tempfile::tempdir().unwrap();
+        // Port 1 on localhost refuses the connection: offline, and fails fast.
+        let result = login_with_credentials(
+            "http://127.0.0.1:1",
+            "@alice:example.org",
+            "pw",
+            root.path(),
+        )
+        .await;
+        assert!(result.is_err());
+        assert!(!root.path().join("@alice_example.org").exists());
     }
 }
