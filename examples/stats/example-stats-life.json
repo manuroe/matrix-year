@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scope": { "type": "life", "key": "life", "label": "Life-to-date" },
   "generated_at": "2026-12-24",
   "account": {
@@ -105,13 +105,23 @@
     "private_rooms": 3
   },
   "fun": {
-    "longest_message_chars": 2800,
-    "favorite_weekday": "Thu",
-    "peak_hour": "21",
     "longest_streak_days": 48,
-    "reactions_per_message": 0.32,
-    "edits_per_message": 0.05,
+    "longest_break_days": 23,
+    "favorite_weekday": "Thursday",
+    "weekend_share": 0.16,
+    "night_owl_share": 0.05,
+    "longest_message_chars": 2800,
+    "average_message_chars": 56,
+    "replies_sent": 4210,
+    "thread_messages": 1630,
+    "edits": 1240,
+    "images_sent": 702,
+    "videos_sent": 58,
+    "audio_sent": 96,
+    "files_sent": 231,
+    "reactions_given": 5120,
+    "favorite_reaction": "❤️",
     "lurking_rooms": 22,
-    "sent_encrypted_messages_ratio": 0.74
+    "encrypted_share": 0.74
   }
 }

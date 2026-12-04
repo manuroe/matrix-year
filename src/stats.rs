@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::Path;
@@ -204,10 +203,54 @@ pub struct CreatedRooms {
     pub private_rooms: Option<i32>,
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Fun {
-    #[serde(flatten)]
-    pub fields: IndexMap<String, serde_json::Value>,
+    /// Most consecutive days with at least one message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_streak_days: Option<i32>,
+    /// Most consecutive days without a message, between two active days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_break_days: Option<i32>,
+    /// Weekday with the most messages, in English.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorite_weekday: Option<String>,
+    /// Share of messages sent on Saturday or Sunday, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weekend_share: Option<f64>,
+    /// Share of messages sent between 00:00 and 05:59, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub night_owl_share: Option<f64>,
+    /// Longest decrypted text message, in characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub longest_message_chars: Option<i32>,
+    /// Average decrypted text message length, in characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub average_message_chars: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replies_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_messages: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub edits: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub images_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub videos_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub audio_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub files_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reactions_given: Option<i32>,
+    /// Emoji the user reacted with most.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub favorite_reaction: Option<String>,
+    /// Rooms with messages from others in the window but none from the user.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lurking_rooms: Option<i32>,
+    /// Share of the user's messages that were encrypted, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encrypted_share: Option<f64>,
 }
 
 impl Stats {
@@ -317,7 +360,7 @@ mod tests {
 
         // Verify the loaded stats
         let stats = result.unwrap();
-        assert_eq!(stats.schema_version, 1);
+        assert_eq!(stats.schema_version, 2);
         assert_eq!(stats.scope.kind, ScopeKind::Year);
         assert_eq!(stats.scope.key, "2026");
     }
@@ -329,7 +372,7 @@ mod tests {
 
         // Missing 'scope' field
         let invalid_stats = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "generated_at": "2025-12-31",
             "account": {
                 "user_id": "@test:example.org",
@@ -364,7 +407,7 @@ mod tests {
 
         // Invalid date format
         let invalid_stats = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "not-a-date",
             "account": {
@@ -395,7 +438,7 @@ mod tests {
 
         // Negative messages_sent
         let invalid_stats = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {
@@ -423,7 +466,7 @@ mod tests {
 
         // Extra field in account object
         let invalid_stats = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {
@@ -455,7 +498,7 @@ mod tests {
 
         // Percentage > 100
         let invalid_stats = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {
@@ -496,7 +539,7 @@ mod tests {
 
         // Invalid scope type
         let invalid_stats = json!({
-            "schema_version": 1,
+            "schema_version": 2,
             "scope": {"type": "invalid", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {

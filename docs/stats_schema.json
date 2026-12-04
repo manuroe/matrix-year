@@ -242,7 +242,27 @@
 
     "fun": {
       "type": "object",
-      "additionalProperties": true
+      "additionalProperties": false,
+      "properties": {
+        "longest_streak_days": { "type": "integer", "minimum": 0 },
+        "longest_break_days": { "type": "integer", "minimum": 0 },
+        "favorite_weekday": { "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] },
+        "weekend_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "night_owl_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "longest_message_chars": { "type": "integer", "minimum": 0 },
+        "average_message_chars": { "type": "integer", "minimum": 0 },
+        "replies_sent": { "type": "integer", "minimum": 0 },
+        "thread_messages": { "type": "integer", "minimum": 0 },
+        "edits": { "type": "integer", "minimum": 0 },
+        "images_sent": { "type": "integer", "minimum": 0 },
+        "videos_sent": { "type": "integer", "minimum": 0 },
+        "audio_sent": { "type": "integer", "minimum": 0 },
+        "files_sent": { "type": "integer", "minimum": 0 },
+        "reactions_given": { "type": "integer", "minimum": 0 },
+        "favorite_reaction": { "type": "string" },
+        "lurking_rooms": { "type": "integer", "minimum": 0 },
+        "encrypted_share": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
     }
   }
 }

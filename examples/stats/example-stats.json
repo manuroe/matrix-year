@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scope": { "type": "year", "key": "2026" },
   "generated_at": "2026-12-20",
   "account": {
@@ -184,14 +184,23 @@
     "private_rooms": 1
   },
   "fun": {
-    "longest_message_chars": 1024,
-    "favorite_weekday": "Thursday",
-    "peak_hour": "21",
     "longest_streak_days": 15,
-    "reactions_per_message": 0.23,
-    "edits_per_message": 0.08,
-    "crawl_duration_seconds": 142,
+    "longest_break_days": 9,
+    "favorite_weekday": "Thursday",
+    "weekend_share": 0.18,
+    "night_owl_share": 0.04,
+    "longest_message_chars": 1024,
+    "average_message_chars": 58,
+    "replies_sent": 812,
+    "thread_messages": 140,
+    "edits": 386,
+    "images_sent": 64,
+    "videos_sent": 5,
+    "audio_sent": 12,
+    "files_sent": 20,
+    "reactions_given": 430,
+    "favorite_reaction": "👍",
     "lurking_rooms": 15,
-    "sent_encrypted_messages_ratio": 0.68
+    "encrypted_share": 0.68
   }
 }

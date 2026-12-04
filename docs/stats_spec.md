@@ -302,20 +302,54 @@ Rules:
 
 ### 8. Fun
 
-Optional, playful statistics.
+Optional, playful statistics about the user's own messages in the window.
 
 ```json
 "fun": {
+  "longest_streak_days": 15,
+  "longest_break_days": 9,
+  "favorite_weekday": "Thursday",
+  "weekend_share": 0.18,
+  "night_owl_share": 0.04,
   "longest_message_chars": 1024,
-  "favorite_weekday": "Thu",
-  "peak_hour": "21",
-  "longest_streak_days": 15
+  "average_message_chars": 58,
+  "replies_sent": 812,
+  "thread_messages": 140,
+  "edits": 96,
+  "images_sent": 64,
+  "videos_sent": 5,
+  "audio_sent": 12,
+  "files_sent": 20,
+  "reactions_given": 430,
+  "favorite_reaction": "👍",
+  "lurking_rooms": 7,
+  "encrypted_share": 0.82
 }
 ```
 
+| Field | Meaning |
+|---|---|
+| `longest_streak_days` | Most consecutive days with at least one message |
+| `longest_break_days` | Most consecutive days without a message, between two active days |
+| `favorite_weekday` | English weekday with the most messages; ties go to the earliest in the week (Monday first) |
+| `weekend_share` | Share of messages sent on Saturday or Sunday (0–1) |
+| `night_owl_share` | Share of messages sent between 00:00 and 05:59 local time (0–1) |
+| `longest_message_chars` | Longest decrypted text, notice or emote body, in characters, reply fallback removed |
+| `average_message_chars` | Average length of those bodies, rounded |
+| `replies_sent` | Messages with an `m.in_reply_to` relation (outside threads) |
+| `thread_messages` | Messages with an `m.thread` relation seen in the room timeline |
+| `edits` | `m.replace` events sent, including undecryptable ones |
+| `images_sent`, `videos_sent`, `audio_sent`, `files_sent` | Decrypted messages by `msgtype` |
+| `reactions_given` | `m.reaction` events sent |
+| `favorite_reaction` | Emoji the user reacted with most; ties go to the smallest string |
+| `lurking_rooms` | Rooms with messages from others in the window but none from the user |
+| `encrypted_share` | Share of the user's messages that were encrypted (0–1) |
+
 Rules:
-- All fields are optional
-- Precision must be coarse and human-friendly
+- All fields are optional; counts of zero are omitted, shares are present whenever `messages_sent > 0`
+- Shares are rounded to 2 decimals
+- Content-based fields (`*_chars`, media counts, replies, threads) only cover messages this device could decrypt
+- Message lengths are aggregates: no body ever reaches the stats file
 
 ---
 
