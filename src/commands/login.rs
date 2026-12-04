@@ -405,6 +405,10 @@ pub async fn verify_with_recovery_key(client: &Client, recovery_key: &str) -> Re
     Ok(())
 }
 
+/// Serializes tests that set or clear `MY_DATA_DIR`; they share one process.
+#[cfg(test)]
+pub(crate) static DATA_DIR_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 pub fn resolve_data_root() -> Result<PathBuf> {
     if let Some(dir) = env::var_os("MY_DATA_DIR") {
         return Ok(PathBuf::from(dir));

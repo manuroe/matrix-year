@@ -162,11 +162,8 @@ fn delete_secrets_file(account_id: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
+    use crate::commands::login::DATA_DIR_ENV_LOCK as TEST_LOCK;
     use std::time::SystemTime;
-
-    // Use a mutex to ensure tests don't run in parallel and interfere with each other
-    static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn test_account_id() -> String {
         "@testuser:example.org".to_string()

@@ -226,12 +226,9 @@ impl AccountSelector {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::commands::login::DATA_DIR_ENV_LOCK as ENV_MUTEX;
     use std::env;
-    use std::sync::Mutex;
     use tempfile::TempDir;
-
-    // Mutex to ensure tests that modify environment variables don't run concurrently
-    static ENV_MUTEX: Mutex<()> = Mutex::new(());
 
     /// Helper to set up a temporary data directory with test accounts
     fn setup_test_env(account_ids: &[&str]) -> TempDir {
