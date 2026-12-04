@@ -1,0 +1,36 @@
+/* System fonts only: no external font or asset (golden rule 6). */
+body {
+  font-family: system-ui, sans-serif;
+  margin: 0;
+  color: #1b1d22;
+  background: #fafafa;
+}
+
+main {
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+label {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+input:not([type="file"]) {
+  display: block;
+  width: 100%;
+  max-width: 24rem;
+  padding: 0.3rem;
+}
+
+pre {
+  white-space: pre-wrap;
+  background: #fff;
+  border: 1px solid #ddd;
+  padding: 1rem;
+}
+
+pre:empty {
+  display: none;
+}

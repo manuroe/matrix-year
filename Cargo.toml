@@ -7,6 +7,12 @@ edition = "2021"
 name = "my"
 path = "src/main.rs"
 
+# The web app (web/) builds the modules it shares with the CLI for wasm.
+# Plain `cargo` commands act on the CLI only.
+[workspace]
+members = [".", "web"]
+default-members = ["."]
+
 # Used by the modules shared with the web app: these build for wasm too.
 [dependencies]
 serde = { version = "1.0", features = ["derive"] }
