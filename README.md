@@ -20,6 +20,30 @@ Examples of stats:
 
 > **Note:** `my` also supports monthly, weekly, daily, and life-to-date reports. See [examples/](examples/) for sample outputs.
 
+## 🛠️ Build & install
+
+Requirements:
+- Rust 1.96 or newer (stable, via [rustup](https://rustup.rs))
+- The SQLite 3 library. macOS ships it; on Debian/Ubuntu run `sudo apt install libsqlite3-dev pkg-config`.
+
+Install the `my` command into `~/.cargo/bin`:
+
+```bash
+git clone https://github.com/manuroe/matrix-year.git
+cd matrix-year
+cargo install --path .
+my --help
+```
+
+Or build without installing:
+
+```bash
+cargo build --release      # binary at target/release/my
+cargo run -- --help        # run from source; pass `my` arguments after --
+```
+
+`my` keeps its data in `.my/` under the current directory. Run it from the same folder each time, or set `MY_DATA_DIR` to a fixed path.
+
 ## 🚀 CLI usage
 
 ```bash
