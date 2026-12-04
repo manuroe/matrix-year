@@ -73,6 +73,10 @@ Rules:
 
 ---
 
+Top-level fields `schema_version`, `scope`, `generated_at`, `account`, `coverage`, `summary` are required; the other sections are optional.
+
+---
+
 ## 4. Generated Report Structure
 
 This section defines the **canonical structure and semantic ordering** of the generated statistics report.
@@ -195,39 +199,36 @@ Ranks rooms by activity.
 
 Public rooms are **included**. Crawl and computation only consider **messages sent by the account**, so cost and privacy remain bounded.
 
-Additional distribution (recommended):
-
-```json
-"messages_by_room_type": {
-  "dm": 1620,
-  "private": 2310,
-  "public": 902
-}
-```
-
-Rules:
-- Counts represent **messages sent by the account** during the year
-- Keys: `dm`, `private`, `public` (integers ≥ 0)
-- Sum must equal `summary.messages_sent`
-- Renderers may omit this in non-`full` modes
-
 ```json
 "rooms": {
   "total": 12,
+  "messages_by_room_type": {
+    "dm": 1620,
+    "private": 2310,
+    "public": 902
+  },
   "top": [
     {
       "name": "Friends",
       "messages": 900,
-      "percentage": 18.7
+      "percentage": 18.7,
+      "permalink": "https://matrix.to/#/!roomid:example.org"
     }
   ]
 }
 ```
 
-Rules:
+Rules for `messages_by_room_type` (recommended):
+- Counts represent **messages sent by the account** in the window
+- Keys: `dm`, `private`, `public` (integers ≥ 0)
+- Sum must equal `summary.messages_sent`
+- Renderers may omit this in non-`full` modes
+
+Rules for `top`:
 - Includes **DM**, **private**, and **public** rooms
 - Sorted descending by `messages` (sent by the account)
 - Limited to top N (default: 5)
+- `permalink` is required (matrix.to URL)
 - Room names may be omitted for privacy
 
 ---
@@ -296,11 +297,6 @@ Rules:
 - Counts must sum consistently with `total` when present
 
 ---
-
-
-### 8. Fun
-
-Optional, playful statistics.
 
 
 ### 8. Fun

@@ -23,3 +23,7 @@
 *.swp
 *.swo
 roadmap.md
+
+# Local agent tooling state
+.claude/.cc-writes/
+.code-review-graph/
