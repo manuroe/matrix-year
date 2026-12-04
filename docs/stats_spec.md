@@ -58,10 +58,10 @@ Statistics are computed **per account** for a specific **time window**.
 
 - Supported scopes: `year`, `month`, `week`, `day`, `life` (since account creation)
 - Scope is expressed via `scope.type` and `scope.key`
-  - `year`: `scope.key = "2025"`
-  - `month`: `scope.key = "2025-03"` (YYYY-MM)
-  - `week`: `scope.key = "2025-W12"` (ISO week)
-  - `day`: `scope.key = "2025-03-15"` (YYYY-MM-DD)
+  - `year`: `scope.key = "2026"`
+  - `month`: `scope.key = "2026-03"` (YYYY-MM)
+  - `week`: `scope.key = "2026-W12"` (ISO week)
+  - `day`: `scope.key = "2026-03-15"` (YYYY-MM-DD)
   - `life`: `scope.key = "life"`
 - `scope.label` may be provided for rendering; otherwise renderers derive a friendly label from `type` and `key`.
 
@@ -116,8 +116,8 @@ Describes how complete the underlying data is.
 
 ```json
 "coverage": {
-  "from": "2025-01-02",
-  "to": "2025-12-19",
+  "from": "2026-01-02",
+  "to": "2026-12-19",
   "days_active": 220
 }
 ```
@@ -146,9 +146,9 @@ This section contains **core stats** (always rendered) and **extended stats** (r
   "peaks": {
     "year": { "year": "2022", "messages": 5200 },
     "month": { "month": "October", "messages": 512 },
-    "week": { "week": "2025-W12", "messages": 210 },
-    "day": { "day": "2025-03-15", "messages": 42 },
-    "hour": { "hour": "21", "messages": 36, "date": "2025-10-21" }
+    "week": { "week": "2026-W12", "messages": 210 },
+    "day": { "day": "2026-03-15", "messages": 42 },
+    "hour": { "hour": "21", "messages": 36, "date": "2026-10-21" }
   }
 }
 ```
@@ -175,7 +175,7 @@ Describes activity over time.
 "activity": {
   "by_year": { "2023": 1200, "2024": 3600 },
   "by_month": { "01": 320, "02": 410, "03": 380 },
-  "by_week": { "2025-W12": 210, "2025-W13": 180 },
+  "by_week": { "2026-W12": 210, "2026-W13": 180 },
   "by_weekday": { "Mon": 620, "Tue": 700, "Wed": 690, "Thu": 810, "Fri": 650, "Sat": 400, "Sun": 362 },
   "by_day": { "01": 42, "02": 68 },
   "by_hour": { "00": 42, "21": 612, "22": 580 }

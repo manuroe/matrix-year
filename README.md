@@ -24,14 +24,14 @@ Examples of stats:
 
 ```bash
 my login               # add a Matrix account
-my 2025                # crawl 2025, write stats, render Markdown
+my 2026                # crawl 2026, write stats, render Markdown
 ```
 
 Or step by step:
 
 ```bash
-my crawl 2025          # incremental & resumable; writes .my/accounts/<account>/stats-2025.json
-my render --stats .my/accounts/<account>/stats-2025.json --output reports
+my crawl 2026          # incremental & resumable; writes .my/accounts/<account>/stats-2026.json
+my render --stats .my/accounts/<account>/stats-2026.json --output reports
 ```
 
 Full reference: [docs/CLI.md](docs/CLI.md).

@@ -43,7 +43,7 @@ my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
 ```
 
 **Arguments:**
-- `<window>` — Temporal scope (e.g., `2025`, `2025-03`, `2025-W12`, `2025-03-15`, `life`).
+- `<window>` — Temporal scope (e.g., `2026`, `2026-03`, `2026-W12`, `2026-03-15`, `life`).
 
 **Options:**
 - `--user-id <@alice:example.org>` — (Optional) Target a specific account. If omitted, prompts for selection.
@@ -58,33 +58,33 @@ my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
 
 **Examples:**
 
-Crawl and render year 2025:
+Crawl and render year 2026:
 ```bash
-my 2025
+my 2026
 ```
 
 Crawl and render for specific account:
 ```bash
-my 2025 --user-id @alice:example.org
+my 2026 --user-id @alice:example.org
 ```
 
 Crawl, render, and specify output directory:
 ```bash
-my 2025 --output reports
-my 2025 --user-id @alice:example.org --output reports
+my 2026 --output reports
+my 2026 --user-id @alice:example.org --output reports
 ```
 
 Crawl and render specific formats:
 ```bash
-my 2025 --formats md
-my 2025 --formats md --output reports
+my 2026 --formats md
+my 2026 --formats md --output reports
 ```
 
 Other windows:
 ```bash
-my 2025-03        # Month
-my 2025-W12       # Week  
-my 2025-03-15     # Day
+my 2026-03        # Month
+my 2026-W12       # Week  
+my 2026-03-15     # Day
 my life           # Entire history
 ```
 
@@ -140,10 +140,10 @@ my crawl <window> [--user-id <@alice:example.org>]
 
 **Arguments:**
 - `<window>` — (Mandatory) Temporal scope for crawling. Accepts:
-  - `2025` — Calendar year (e.g., all of 2025)
-  - `2025-03` — Month (e.g., March 2025)
-  - `2025-W12` — ISO week (e.g., week 12 of 2025)
-  - `2025-03-15` — Specific day
+  - `2026` — Calendar year (e.g., all of 2026)
+  - `2026-03` — Month (e.g., March 2026)
+  - `2026-W12` — ISO week (e.g., week 12 of 2026)
+  - `2026-03-15` — Specific day
   - `life` — All messages from epoch onward (entire message history)
 - `--user-id <@alice:example.org>` — (Optional) Crawl a specific logged-in account. If omitted, uses the only account or prompts to select one or more.
 
@@ -162,22 +162,22 @@ my crawl <window> [--user-id <@alice:example.org>]
 
 Crawl a year:
 ```bash
-my crawl 2025
+my crawl 2026
 ```
 
 Crawl a specific month:
 ```bash
-my crawl 2025-03
+my crawl 2026-03
 ```
 
 Crawl a specific week:
 ```bash
-my crawl 2025-W12
+my crawl 2026-W12
 ```
 
 Crawl a specific day:
 ```bash
-my crawl 2025-03-15
+my crawl 2026-03-15
 ```
 
 Crawl entire message history:
@@ -187,7 +187,7 @@ my crawl life
 
 Crawl a specific account (if multiple are logged in):
 ```bash
-my crawl 2025 --user-id @alice:example.org
+my crawl 2026 --user-id @alice:example.org
 ```
 
 
@@ -236,10 +236,10 @@ my render --stats <path> [--formats <list>] [--output <dir>]
 - Loads stats from the provided file path.
 - Generates reports in requested formats (currently only `md` is implemented).
 - Filenames are auto-generated based on scope from the stats file:
-  - Year: `my-year-2025.md`
-  - Month: `my-month-2025-03.md`
-  - Week: `my-week-2025-W12.md`
-  - Day: `my-day-2025-03-15.md`
+  - Year: `my-year-2026.md`
+  - Month: `my-month-2026-03.md`
+  - Week: `my-week-2026-W12.md`
+  - Day: `my-day-2026-03-15.md`
   - Life: `my-life.md`
 
 **Examples:**
