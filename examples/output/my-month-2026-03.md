@@ -1,4 +1,4 @@
-# 🎉 Your Matrix Month 2025-03 — Alice
+# 🎉 Your Matrix Month 2026-03 — Alice
 ### 🧑 Account
 - **User ID:** [@alice:example.org](https://matrix.to/#/@alice:example.org)
 - **Display name:** Alice
@@ -12,7 +12,7 @@
 - 🌐 **Public rooms:** 2
 - 🔒 **Private rooms:** 1
 
-*All sections below refer to the month 2025-03.*
+*All sections below refer to the month 2026-03.*
 
 ### 🏘️ Rooms
 You sent 620 messages in **6** rooms.
@@ -51,9 +51,9 @@ You made people smile with **140** reactions on your messages!
 
 ### 📈 Activity
 #### 🚀 Peaks
-- 📅 **Peak week:** 2025-W12 (152 messages)
-- 📍 **Peak day:** 2025-03-21 (30 messages)
-- 🕐 **Peak hour:** 21:00 on 2025-03-21 (18 messages)
+- 📅 **Peak week:** 2026-W12 (152 messages)
+- 📍 **Peak day:** 2026-03-21 (30 messages)
+- 🕐 **Peak hour:** 21:00 on 2026-03-21 (18 messages)
 
 #### 📅 By day
 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | 10 | 11 | 12 | 13 | 14 | 15 |

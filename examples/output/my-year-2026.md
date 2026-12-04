@@ -1,4 +1,4 @@
-# 🎉 Your Matrix Year 2025 — Alice
+# 🎉 Your Matrix Year 2026 — Alice
 ### 🧑 Account
 - **User ID:** [@alice:example.org](https://matrix.to/#/@alice:example.org)
 - **Display name:** Alice
@@ -12,7 +12,7 @@
 - 🌐 **Public rooms:** 4
 - 🔒 **Private rooms:** 3
 
-*All sections below refer to the year 2025.*
+*All sections below refer to the year 2026.*
 
 ### 🏘️ Rooms
 You sent 4,832 messages in **12** rooms.
@@ -60,9 +60,9 @@ You made people smile with **1,120** reactions on your messages!
 ### 📈 Activity
 #### 🚀 Peaks
 - 📆 **Peak month:** October (512 messages)
-- 📅 **Peak week:** 2025-W42 (130 messages)
-- 📍 **Peak day:** 2025-10-21 (45 messages)
-- 🕐 **Peak hour:** 21:00 on 2025-10-21 (28 messages)
+- 📅 **Peak week:** 2026-W42 (130 messages)
+- 📍 **Peak day:** 2026-10-21 (45 messages)
+- 🕐 **Peak hour:** 21:00 on 2026-10-21 (28 messages)
 
 #### 📆 By month
 | Jan | Feb | Mar | Apr | May | Jun |

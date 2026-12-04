@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": { "type": "life", "key": "life", "label": "Life-to-date" },
-  "generated_at": "2025-12-24",
+  "generated_at": "2026-12-24",
   "account": {
     "user_id": "@alice:example.org",
     "display_name": "Alice",
@@ -9,8 +9,8 @@
     "rooms_total": 42
   },
   "coverage": {
-    "from": "2019-06-01",
-    "to": "2025-12-19",
+    "from": "2020-06-01",
+    "to": "2026-12-19",
     "days_active": 980
   },
   "summary": {
@@ -20,22 +20,22 @@
     "public_rooms": 7,
     "private_rooms": 7,
     "peaks": {
-      "year": { "year": "2022", "messages": 5200 },
-      "month": { "month": "October 2022", "messages": 2560 },
-      "week": { "week": "2022-W42", "messages": 680 },
-      "day": { "day": "2022-10-18", "messages": 156 },
-      "hour": { "hour": "21", "messages": 72, "date": "2022-10-18" }
+      "year": { "year": "2023", "messages": 5200 },
+      "month": { "month": "October 2023", "messages": 2560 },
+      "week": { "week": "2023-W42", "messages": 680 },
+      "day": { "day": "2023-10-18", "messages": 156 },
+      "hour": { "hour": "21", "messages": 72, "date": "2023-10-18" }
     }
   },
   "activity": {
     "by_year": {
-      "2019": 1200,
-      "2020": 3200,
-      "2021": 4100,
-      "2022": 5200,
-      "2023": 4800,
-      "2024": 4600,
-      "2025": 3732
+      "2020": 1200,
+      "2021": 3200,
+      "2022": 4100,
+      "2023": 5200,
+      "2024": 4800,
+      "2025": 4600,
+      "2026": 3732
     },
     "by_month": {
       "01": 1820,

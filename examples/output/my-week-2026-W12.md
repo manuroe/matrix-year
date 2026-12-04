@@ -1,4 +1,4 @@
-# 🎉 Your Matrix Week 2025-W12 — Alice
+# 🎉 Your Matrix Week 2026-W12 — Alice
 ### 🧑 Account
 - **User ID:** [@alice:example.org](https://matrix.to/#/@alice:example.org)
 - **Display name:** Alice
@@ -12,7 +12,7 @@
 - 🌐 **Public rooms:** 1
 - 🔒 **Private rooms:** 1
 
-*All sections below refer to the week 2025-W12.*
+*All sections below refer to the week 2026-W12.*
 
 ### 🏘️ Rooms
 You sent 180 messages in **4** rooms.
@@ -46,8 +46,8 @@ You made people smile with **32** reactions on your messages!
 
 ### 📈 Activity
 #### 🚀 Peaks
-- 📍 **Peak day:** 2025-03-20 (36 messages)
-- 🕐 **Peak hour:** 20:00 on 2025-03-20 (20 messages)
+- 📍 **Peak day:** 2026-03-20 (36 messages)
+- 🕐 **Peak hour:** 20:00 on 2026-03-20 (20 messages)
 
 #### 📅 By weekday
 | Mon | Tue | Wed | Thu | Fri | Sat | Sun |

@@ -319,7 +319,7 @@ mod tests {
         let stats = result.unwrap();
         assert_eq!(stats.schema_version, 1);
         assert_eq!(stats.scope.kind, ScopeKind::Year);
-        assert_eq!(stats.scope.key, "2025");
+        assert_eq!(stats.scope.key, "2026");
     }
 
     #[test]

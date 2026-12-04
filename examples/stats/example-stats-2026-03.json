@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "scope": { "type": "month", "key": "2025-03" },
-  "generated_at": "2025-04-02",
+  "scope": { "type": "month", "key": "2026-03" },
+  "generated_at": "2026-04-02",
   "account": {
     "user_id": "@alice:example.org",
     "display_name": "Alice",
@@ -9,8 +9,8 @@
     "rooms_total": 27
   },
   "coverage": {
-    "from": "2025-03-01",
-    "to": "2025-03-31",
+    "from": "2026-03-01",
+    "to": "2026-03-31",
     "days_active": 22
   },
   "summary": {
@@ -20,9 +20,9 @@
     "public_rooms": 2,
     "private_rooms": 1,
     "peaks": {
-      "week": { "week": "2025-W12", "messages": 152 },
-      "day": { "day": "2025-03-21", "messages": 30 },
-      "hour": { "hour": "21", "messages": 18, "date": "2025-03-21" }
+      "week": { "week": "2026-W12", "messages": 152 },
+      "day": { "day": "2026-03-21", "messages": 30 },
+      "hour": { "hour": "21", "messages": 18, "date": "2026-03-21" }
     }
   },
   "activity": {

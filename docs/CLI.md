@@ -261,17 +261,17 @@ my render --stats examples/stats/example-stats.json --formats md
 
 Render different windows:
 ```bash
-my render --stats examples/stats/example-stats-2025-03.json
-my render --stats examples/stats/example-stats-2025-W12.json
-my render --stats examples/stats/example-stats-2025-03-15.json
+my render --stats examples/stats/example-stats-2026-03.json
+my render --stats examples/stats/example-stats-2026-W12.json
+my render --stats examples/stats/example-stats-2026-03-15.json
 my render --stats examples/stats/example-stats-life.json
 ```
 
 **Sample outputs:**
-- [examples/output/my-year-2025.md](examples/output/my-year-2025.md)
-- [examples/output/my-month-2025-03.md](examples/output/my-month-2025-03.md)
-- [examples/output/my-week-2025-W12.md](examples/output/my-week-2025-W12.md)
-- [examples/output/my-day-2025-03-15.md](examples/output/my-day-2025-03-15.md)
+- [examples/output/my-year-2026.md](examples/output/my-year-2026.md)
+- [examples/output/my-month-2026-03.md](examples/output/my-month-2026-03.md)
+- [examples/output/my-week-2026-W12.md](examples/output/my-week-2026-W12.md)
+- [examples/output/my-day-2026-03-15.md](examples/output/my-day-2026-03-15.md)
 - [examples/output/my-life.md](examples/output/my-life.md)
 
 ---

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
-  "scope": { "type": "year", "key": "2025" },
-  "generated_at": "2025-12-20",
+  "scope": { "type": "year", "key": "2026" },
+  "generated_at": "2026-12-20",
   "account": {
     "user_id": "@alice:example.org",
     "display_name": "Alice",
@@ -9,8 +9,8 @@
     "rooms_total": 27
   },
   "coverage": {
-    "from": "2025-01-02",
-    "to": "2025-12-19",
+    "from": "2026-01-02",
+    "to": "2026-12-19",
     "days_active": 220
   },
   "summary": {
@@ -25,17 +25,17 @@
         "messages": 512
       },
       "week": {
-        "week": "2025-W42",
+        "week": "2026-W42",
         "messages": 130
       },
       "day": {
-        "day": "2025-10-21",
+        "day": "2026-10-21",
         "messages": 45
       },
       "hour": {
         "hour": "21",
         "messages": 28,
-        "date": "2025-10-21"
+        "date": "2026-10-21"
       }
     }
   },
