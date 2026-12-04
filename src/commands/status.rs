@@ -421,7 +421,7 @@ pub async fn run(user_id_flag: Option<String>, list: bool) -> Result<()> {
                         println!("  Crawled rooms: {}", count);
                     }
                     Err(e) => {
-                        eprintln!("  Error reading room count: {}", e);
+                        eprintln!("  ✗ Error reading room count: {}", e);
                     }
                 }
 
@@ -430,7 +430,7 @@ pub async fn run(user_id_flag: Option<String>, list: bool) -> Result<()> {
                         println!("  Fully crawled rooms: {}", count);
                     }
                     Err(e) => {
-                        eprintln!("  Error reading fully crawled count: {}", e);
+                        eprintln!("  ✗ Error reading fully crawled count: {}", e);
                     }
                 }
 
@@ -458,12 +458,12 @@ pub async fn run(user_id_flag: Option<String>, list: bool) -> Result<()> {
                         println!("  Data window: (no data crawled)");
                     }
                     Err(e) => {
-                        eprintln!("  Error reading time window: {}", e);
+                        eprintln!("  ✗ Error reading time window: {}", e);
                     }
                 }
             }
             Err(e) => {
-                eprintln!("  Error loading crawl database: {}", e);
+                eprintln!("  ✗ Error loading crawl database: {}", e);
             }
         }
     }

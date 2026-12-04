@@ -325,10 +325,7 @@ async fn crawl_single_room(
     // Mark room as in-progress
     let room_id = room.room_id().to_string();
     if let Err(e) = db.set_crawl_status(&room_id, db::CrawlStatus::InProgress) {
-        eprintln!(
-            "Warning: Failed to mark room {} as InProgress: {}",
-            room_id, e
-        );
+        eprintln!("⚠ Failed to mark room {} as InProgress: {}", room_id, e);
     }
 
     // Pull this room's keys from the user's existing key backup so its history

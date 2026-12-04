@@ -87,29 +87,23 @@ pub async fn logout(accounts_root: std::path::PathBuf, account_id: &str) -> Resu
     // Try to logout from the homeserver first
     if let Err(e) = logout_from_homeserver(account_id, &account_dir).await {
         eprintln!(
-            "Warning: Failed to logout from homeserver for {}:",
-            account_id
+            "⚠ Could not log out {} on the homeserver: {:#}. Removing local data anyway.",
+            account_id, e
         );
-        eprintln!("  → {:#}", e);
-        eprintln!("Continuing with local cleanup...");
     }
 
     // Remove credentials using the abstraction
     match crate::secrets::AccountSecretsStore::new(account_id) {
         Ok(mut secrets_store) => {
             if let Err(e) = secrets_store.delete_all() {
-                eprintln!(
-                    "[warn] Failed to delete credentials for {}: {:#}",
-                    account_id, e
-                );
+                eprintln!("⚠ Failed to delete credentials for {}: {:#}", account_id, e);
             }
         }
         Err(e) => {
             eprintln!(
-                "[warn] Failed to initialize credentials store for {}: {:#}",
+                "⚠ Failed to open credentials store for {}: {:#}. Skipping credentials deletion.",
                 account_id, e
             );
-            eprintln!("[warn] Skipping credentials deletion and continuing logout...");
         }
     }
 

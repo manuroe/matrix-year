@@ -176,7 +176,7 @@ fn select_room_ids_to_crawl(
             Ok(value) => value,
             Err(err) => {
                 eprintln!(
-                    "Error determining whether to crawl room {}: {}",
+                    "⚠ Could not check whether to crawl room {}: {}",
                     room_id_str, err
                 );
                 false
@@ -217,10 +217,7 @@ fn record_skipped_virgin_rooms_ids(
                     })?;
                     // Mark as virgin (skipped, never crawled)
                     if let Err(e) = db.set_crawl_status(room_id_str, db::CrawlStatus::Virgin) {
-                        eprintln!(
-                            "Warning: Failed to mark room {} as Virgin: {}",
-                            room_id_str, e
-                        );
+                        eprintln!("⚠ Failed to mark room {} as Virgin: {}", room_id_str, e);
                     }
                 }
             }
