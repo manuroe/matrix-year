@@ -90,62 +90,53 @@ pub async fn fetch_room_list_via_sliding_sync(
                 .collect(),
         );
 
+    use matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::{
+        AccountData, ToDevice, E2EE,
+    };
+    use matrix_sdk::ruma::assign;
+
+    // Receive-only extensions: to-device + E2EE deliver room keys and keep this
+    // device's one-time keys topped up (otherwise new messages stay undecryptable);
+    // account data delivers `m.direct`, which `Room::is_direct()` needs.
+    // This is the process's only E2EE sliding sync, as the SDK requires.
     let sliding = client
         .sliding_sync("my-all")?
         .add_cached_list(list_builder)
         .await?
         .share_pos()
         .poll_timeout(std::time::Duration::from_secs(0))
+        .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
+        .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))
+        .with_account_data_extension(assign!(AccountData::default(), { enabled: Some(true) }))
         .build()
         .await
         .context("Failed to build sliding sync")?;
 
-    let sync_stream = sliding.sync();
-    futures_util::pin_mut!(sync_stream);
-
-    let list_handle = sliding
+    // The list handle shares state with the sync, so it reflects each response.
+    let list = sliding
         .on_list("all_rooms", |list| {
             futures_util::future::ready(list.clone())
         })
         .await
-        .expect("list should exist");
-    let (current_state, mut state_stream) = list_handle.state_stream();
+        .context("Sliding sync list missing")?;
+
+    let sync_stream = sliding.sync();
+    futures_util::pin_mut!(sync_stream);
 
     let mut sync_count = 0;
-    let mut fully_loaded = matches!(current_state, SlidingSyncListLoadingState::FullyLoaded);
-    while !fully_loaded {
-        tokio::select! {
-            state = state_stream.next() => {
-                if let Some(state) = state {
-                    if matches!(state, SlidingSyncListLoadingState::FullyLoaded) {
-                        fully_loaded = true;
-                    }
-                }
-            }
-            _tick = tokio::time::sleep(std::time::Duration::from_millis(200)) => {
-                if let Some(state) = sliding
-                    .on_list("all_rooms", |list| futures_util::future::ready(list.state()))
-                    .await
-                {
-                    if matches!(state, SlidingSyncListLoadingState::FullyLoaded) {
-                        fully_loaded = true;
-                    }
-                }
-            }
-            sync_result = sync_stream.next() => {
-                if let Some(result) = sync_result {
-                    if let Err(e) = result {
-                        eprintln!("\n❌ Sync error details: {:#}", e);
-                        return Err(e).context("Sync failed");
-                    }
-                    sync_count += 1;
-                    eprintln!("  🔄 Sync #{} completed", sync_count);
-                }
-            }
+    while let Some(result) = sync_stream.next().await {
+        if let Err(e) = result {
+            eprintln!("\n❌ Sync error details: {:#}", e);
+            return Err(e).context("Sync failed");
+        }
+        sync_count += 1;
+        eprintln!("  🔄 Sync #{} completed", sync_count);
+        if matches!(list.state(), SlidingSyncListLoadingState::FullyLoaded) {
+            break;
         }
     }
 
-    // Do one final sync iteration to ensure pagination sync state is updated with latest events
+    // One more iteration drains to-device messages (room keys) queued behind the room list.
     if let Some(result) = sync_stream.next().await {
         result.context("Final sync iteration failed")?;
         eprintln!("  🔄 Final sync iteration completed");
@@ -157,6 +148,10 @@ pub async fn fetch_room_list_via_sliding_sync(
     eprintln!("🔍 Extracting room list...");
     let event_cache = client.event_cache().context("Event cache is disabled")?;
     for room in client.joined_rooms() {
+        // Spaces hold no conversation; crawling them only costs requests.
+        if room.is_space() {
+            continue;
+        }
         let room_id = room.room_id().to_string();
         let last_event = match event_cache.room(room.room_id()).await {
             Ok((cache, _)) => cache

@@ -6,7 +6,6 @@ use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use url::Url;
 
 #[derive(serde::Serialize, serde::Deserialize)]
 pub struct SessionMetaFile {
@@ -125,20 +124,18 @@ pub async fn login_with_credentials(
     }
     fs::create_dir_all(&sdk_store_dir)?;
 
-    // Determine homeserver URL from server input
-    let hs_candidate = candidate_from_input(server);
-    let homeserver_url = homeserver_url_from_candidate(&hs_candidate)?;
-
     // Always generate a new db_passphrase and overwrite secrets on login
     let passphrase = generate_passphrase();
 
-    // Build client using the previously determined homeserver URL
-    let homeserver_url_parsed = Url::parse(&homeserver_url)?;
-    let client = Client::builder()
-        .homeserver_url(homeserver_url_parsed)
-        .sqlite_store(sdk_store_dir.clone(), Some(&passphrase))
+    // The SDK resolves a server name via .well-known (example.org → matrix.example.org)
+    // and also accepts a full homeserver URL.
+    let client = crate::sdk::client_builder(sdk_store_dir.clone(), &passphrase)
+        .server_name_or_homeserver_url(candidate_from_input(server))
         .build()
-        .await?;
+        .await
+        .context("Failed to find the homeserver")?;
+    crate::sdk::stay_offline(&client).await?;
+    let homeserver_url = client.homeserver().to_string();
 
     // Perform interactive login using the credentials collected earlier
     client
@@ -315,37 +312,14 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
                             .await
                             .context("failed to request verification")?;
 
-                        let sas = req
-                            .start_sas()
-                            .await
-                            .context("failed to start SAS verification")?;
-
-                        if let Some(emojis) = sas.as_ref().and_then(|s| s.emoji()) {
-                            eprintln!("\n🔐 Compare these emojis on both devices:");
-                            let line = emojis
-                                .iter()
-                                .map(|e| e.symbol.to_string())
-                                .collect::<Vec<_>>()
-                                .join(" ");
-                            eprintln!("   {}\n", line);
-                        } else {
-                            eprintln!(
-                                "\nSAS is initializing; confirm the verification on the other device."
-                            );
-                        }
-
-                        let confirm = prompt("Do they match? [y/N]: ")?;
-                        if matches!(confirm.trim(), "y" | "Y") {
-                            if let Some(s) = &sas {
-                                s.confirm().await.context("failed to confirm SAS")?;
+                        eprintln!("\nAccept the verification request on the other device...");
+                        match verify_with_sas(client, req).await {
+                            Ok(true) => {
+                                eprintln!("✓ Device verified via SAS.");
+                                break;
                             }
-                            eprintln!("✓ Device verified via SAS.");
-                            break;
-                        } else {
-                            if let Some(s) = &sas {
-                                s.cancel().await.ok();
-                            }
-                            eprintln!("SAS verification cancelled.");
+                            Ok(false) => eprintln!("SAS verification cancelled."),
+                            Err(e) => eprintln!("SAS verification failed: {:#}", e),
                         }
                     }
                     "Recovery key" => {
@@ -376,31 +350,118 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
     Ok(())
 }
 
+/// How long to wait for the other device during emoji verification.
+const SAS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// Runs emoji (SAS) verification for an outgoing request.
+///
+/// The other device's answers arrive as to-device messages, so an encryption
+/// sync runs in the background for the whole flow. Returns `Ok(true)` only once
+/// the SDK reports the verification done.
+async fn verify_with_sas(
+    client: &Client,
+    request: matrix_sdk::encryption::verification::VerificationRequest,
+) -> Result<bool> {
+    let sync =
+        crate::sdk::encryption_sliding_sync(client, std::time::Duration::from_secs(10)).await?;
+    let sync_task = tokio::spawn(async move {
+        use futures_util::StreamExt;
+        let stream = sync.sync();
+        futures_util::pin_mut!(stream);
+        while let Some(result) = stream.next().await {
+            if let Err(e) = result {
+                tracing::warn!("encryption sync during verification failed: {e:#}");
+            }
+        }
+    });
+
+    let outcome = tokio::time::timeout(SAS_TIMEOUT, run_sas_flow(request))
+        .await
+        .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out waiting for the other device")));
+    sync_task.abort();
+    outcome
+}
+
+async fn run_sas_flow(
+    request: matrix_sdk::encryption::verification::VerificationRequest,
+) -> Result<bool> {
+    use futures_util::StreamExt;
+    use matrix_sdk::encryption::verification::{SasState, VerificationRequestState};
+
+    // 1. Wait for the other device to accept, then start SAS (or accept theirs).
+    let mut request_changes = request.changes();
+    let sas = loop {
+        if request.is_ready() {
+            if let Some(sas) = request.start_sas().await? {
+                break sas;
+            }
+        }
+        match request_changes.next().await {
+            Some(VerificationRequestState::Transitioned { verification }) => {
+                let sas = verification
+                    .sas()
+                    .context("other device started an unsupported verification method")?;
+                sas.accept().await?;
+                break sas;
+            }
+            Some(VerificationRequestState::Cancelled(info)) => {
+                anyhow::bail!("cancelled: {}", info.reason())
+            }
+            Some(_) => {}
+            None => anyhow::bail!("verification request ended"),
+        }
+    };
+
+    // 2. Compare emojis, then wait for both sides to confirm.
+    let mut sas_changes = sas.changes();
+    let mut prompted = false;
+    loop {
+        if !prompted {
+            if let Some(emojis) = sas.emoji() {
+                prompted = true;
+                let line = emojis
+                    .iter()
+                    .map(|e| format!("{} {}", e.symbol, e.description))
+                    .collect::<Vec<_>>()
+                    .join("  ");
+                eprintln!("\n🔐 Compare these emojis on both devices:\n   {}\n", line);
+                let answer = prompt("Do they match? [y/N]: ")?;
+                if matches!(answer.trim(), "y" | "Y") {
+                    sas.confirm().await.context("failed to confirm SAS")?;
+                    eprintln!("Waiting for the other device to confirm...");
+                } else {
+                    sas.cancel().await.ok();
+                    return Ok(false);
+                }
+            }
+        }
+        if sas.is_done() {
+            return Ok(true);
+        }
+        match sas_changes.next().await {
+            Some(SasState::Cancelled(info)) => anyhow::bail!("cancelled: {}", info.reason()),
+            Some(_) => {}
+            None => anyhow::bail!("verification ended"),
+        }
+    }
+}
+
 /// Verify device using a recovery key (non-interactive for testing).
 /// This unlocks secret storage and imports cross-signing keys.
 pub async fn verify_with_recovery_key(client: &Client, recovery_key: &str) -> Result<()> {
     eprintln!("Unlocking secret storage with recovery key...");
 
-    // Open secret storage using the recovery key
-    let secret_store = client
+    // Opens secret storage and imports the cross-signing and backup keys. It
+    // re-queries our own keys itself, so verification state is current after it.
+    // Never `recover_and_fix_backup` / `recover_and_reset` (golden rule 2).
+    client
         .encryption()
-        .secret_storage()
-        .open_secret_store(recovery_key)
+        .recovery()
+        .recover(recovery_key)
         .await
         .context("Failed to unlock secret storage. Please check your recovery key.")?;
 
-    // Import cross-signing keys from secret storage
-    secret_store
-        .import_secrets()
-        .await
-        .context("Failed to import cross-signing keys from secret storage")?;
-
     eprintln!("✓ Device verified using recovery key");
-
-    // Run a minimal sync to update verification_state
-    eprintln!("Syncing encryption state...");
-    crate::sdk::sync_encryption_state(client).await?;
-    eprintln!("✓ Encryption state synced");
 
     Ok(())
 }
@@ -444,14 +505,5 @@ fn candidate_from_input(server_trim: &str) -> String {
             .unwrap_or_else(|| server_trim.to_owned())
     } else {
         server_trim.to_owned()
-    }
-}
-
-fn homeserver_url_from_candidate(candidate: &str) -> Result<String> {
-    if Url::parse(candidate).is_ok() {
-        Ok(candidate.to_owned())
-    } else {
-        let url = Url::parse(&format!("https://{}", candidate))?;
-        Ok(url.to_string())
     }
 }
