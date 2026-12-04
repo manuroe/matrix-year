@@ -1,10 +1,8 @@
 use anyhow::{Context, Result};
 use matrix_sdk::{AuthSession, Client};
 use rand::{distr::Alphanumeric, RngExt};
-use rpassword::prompt_password;
 use std::env;
 use std::fs;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -70,21 +68,25 @@ async fn login_interactive(
     accounts_root: &Path,
 ) -> Result<(Client, String, bool)> {
     // Prompt for credentials in the correct order: server, user id, password
-    let server = prompt(
-        "Server (e.g., matrix.org or https://matrix.example.org; empty to use the user ID's): ",
-    )?;
+    let server = inquire::Text::new("Server:")
+        .with_help_message(
+            "e.g. matrix.org or https://matrix.example.org; empty to use the user ID's",
+        )
+        .prompt()?;
     let server_trim = server.trim();
 
     // Use provided user_id or prompt for it
     let user_input = match user_id_flag {
         Some(uid) => uid,
         None => {
-            let input = prompt("User ID or username (e.g., @alice:example.org or alice): ")?;
+            let input = inquire::Text::new("User ID or username:")
+                .with_help_message("e.g. @alice:example.org or alice")
+                .prompt()?;
             input.trim().to_owned()
         }
     };
 
-    let password = prompt_password("Password: ")?;
+    let password = prompt_secret("Password:")?;
 
     login_with_credentials(server_trim, &user_input, &password, accounts_root).await
 }
@@ -302,7 +304,7 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
                     }
                 }
                 "Recovery key" => {
-                    let key = prompt("\nEnter your recovery key: ")?;
+                    let key = prompt_secret("Recovery key:")?;
                     verify_with_recovery_key(client, key.trim()).await?;
                     break;
                 }
@@ -313,8 +315,7 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
                         "  https://element.io/blog/verifying-your-devices-is-becoming-mandatory-2"
                     );
                     eprintln!("To verify it later, run `my logout`, then `my login`.");
-                    let confirm = prompt("\nProceed without verification? [y/N]: ")?;
-                    if matches!(confirm.trim(), "y" | "Y") {
+                    if confirm("Proceed without verification?")? {
                         eprintln!("Skipped device verification.");
                         break;
                     } else {
@@ -410,8 +411,7 @@ async fn run_sas_flow(
                     .collect::<Vec<_>>()
                     .join("  ");
                 eprintln!("\n🔐 Compare these emojis on both devices:\n   {}\n", line);
-                let answer = prompt("Do they match? [y/N]: ")?;
-                if matches!(answer.trim(), "y" | "Y") {
+                if confirm("Do they match?")? {
                     sas.confirm().await.context("failed to confirm SAS")?;
                     eprintln!("Waiting for the other device to confirm...");
                 } else {
@@ -470,12 +470,17 @@ pub fn account_id_to_dirname(user_id: &str) -> String {
     user_id.replace(':', "_")
 }
 
-pub fn prompt(msg: &str) -> Result<String> {
-    print!("{}", msg);
-    io::stdout().flush().ok();
-    let mut input = String::new();
-    io::stdin().read_line(&mut input)?;
-    Ok(input)
+/// Yes/no question, defaulting to no.
+pub fn confirm(msg: &str) -> Result<bool> {
+    Ok(inquire::Confirm::new(msg).with_default(false).prompt()?)
+}
+
+/// Hidden input for secrets (password, recovery key): masked, never echoed.
+fn prompt_secret(msg: &str) -> Result<String> {
+    Ok(inquire::Password::new(msg)
+        .without_confirmation()
+        .with_display_mode(inquire::PasswordDisplayMode::Masked)
+        .prompt()?)
 }
 
 fn generate_passphrase() -> String {
