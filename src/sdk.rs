@@ -7,9 +7,12 @@ use anyhow::{Context, Result};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::sliding_sync::SlidingSync;
 use matrix_sdk::{Client, ClientBuilder};
+#[cfg(not(target_family = "wasm"))]
 use std::fs;
+#[cfg(not(target_family = "wasm"))]
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+#[cfg(not(target_family = "wasm"))]
 use url::Url;
 
 /// Minimum number of sync iterations required to ensure encryption state
@@ -20,16 +23,58 @@ use url::Url;
 /// state, while fewer iterations may leave the state incomplete.
 const MIN_SYNC_ITERATIONS_FOR_VERIFICATION: usize = 3;
 
-/// Client builder shared by every command: SQLite store plus E2EE settings.
+/// `?` for SDK results in code shared with the web app.
+///
+/// `anyhow` needs `Send + Sync` errors; on wasm the SDK's errors are neither,
+/// so there they become their message and their sources' messages.
+pub trait SdkResultExt<T> {
+    fn anyhow(self) -> Result<T>;
+}
+
+#[cfg(not(target_family = "wasm"))]
+impl<T, E: std::error::Error + Send + Sync + 'static> SdkResultExt<T> for Result<T, E> {
+    fn anyhow(self) -> Result<T> {
+        Ok(self?)
+    }
+}
+
+#[cfg(target_family = "wasm")]
+impl<T, E: std::error::Error> SdkResultExt<T> for Result<T, E> {
+    fn anyhow(self) -> Result<T> {
+        self.map_err(|e| {
+            let mut message = e.to_string();
+            let mut source = e.source();
+            while let Some(s) = source {
+                message = format!("{message}: {s}");
+                source = s.source();
+            }
+            anyhow::Error::msg(message)
+        })
+    }
+}
+
+/// Client builder shared by every command: SQLite store plus `with_settings`.
+#[cfg(not(target_family = "wasm"))]
+pub fn client_builder(sdk_store_dir: PathBuf, passphrase: &str) -> ClientBuilder {
+    with_settings(Client::builder().sqlite_store(sdk_store_dir, Some(passphrase)))
+}
+
+/// The web app's client builder: IndexedDB stores whose names start with
+/// `store`, encrypted with `passphrase`, plus `with_settings`.
+#[cfg(target_family = "wasm")]
+pub fn client_builder(store: &str, passphrase: &str) -> ClientBuilder {
+    with_settings(Client::builder().indexeddb_store(store, Some(passphrase)))
+}
+
+/// Settings of every client, CLI and web.
 ///
 /// The E2EE settings equal the SDK defaults today; they are spelled out so a
 /// future default change cannot make `my` create cross-signing or a key backup
 /// (golden rule 2). Room keys are downloaded explicitly, per room, by the crawl.
 ///
 /// DMs follow Element X: listed in `m.direct` and at most 2 active members.
-pub fn client_builder(sdk_store_dir: PathBuf, passphrase: &str) -> ClientBuilder {
-    Client::builder()
-        .sqlite_store(sdk_store_dir, Some(passphrase))
+fn with_settings(builder: ClientBuilder) -> ClientBuilder {
+    builder
         .dm_room_definition(matrix_sdk_base::DmRoomDefinition::TwoMembers)
         .with_encryption_settings(EncryptionSettings {
             auto_enable_cross_signing: false,
@@ -52,6 +97,7 @@ pub async fn stay_offline(client: &Client) -> Result<()> {
             false,
         )
         .await
+        .anyhow()
         .context("Failed to set sync presence")
 }
 
@@ -60,6 +106,7 @@ pub async fn stay_offline(client: &Client) -> Result<()> {
 /// This loads the session metadata and credentials, then recreates the client
 /// with the same homeserver and encryption state. Also initializes SDK logging
 /// for the account after successful validation.
+#[cfg(not(target_family = "wasm"))]
 pub async fn restore_client_for_account(account_dir: &Path, account_id: &str) -> Result<Client> {
     use matrix_sdk::authentication::matrix::MatrixSession;
     use matrix_sdk::ruma::UserId;
@@ -137,13 +184,15 @@ pub async fn encryption_sliding_sync(
     use matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::{ToDevice, E2EE};
     use matrix_sdk::ruma::assign;
 
-    Ok(client
-        .sliding_sync("enc-verify")?
+    client
+        .sliding_sync("enc-verify")
+        .anyhow()?
         .poll_timeout(poll_timeout)
         .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
         .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))
         .build()
-        .await?)
+        .await
+        .anyhow()
 }
 
 /// Run a minimal sliding sync to update encryption state.
@@ -159,7 +208,7 @@ pub async fn sync_encryption_state(client: &Client) -> Result<()> {
     // Run minimal sync iterations to ensure verification_state updates
     for _ in 0..MIN_SYNC_ITERATIONS_FOR_VERIFICATION {
         if let Some(result) = stream.next().await {
-            result?;
+            result.anyhow()?;
         } else {
             break;
         }

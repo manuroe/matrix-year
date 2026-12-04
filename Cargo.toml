@@ -7,29 +7,38 @@ edition = "2021"
 name = "my"
 path = "src/main.rs"
 
+# Used by the modules shared with the web app: these build for wasm too.
 [dependencies]
-clap = { version = "4.5", features = ["derive"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
-jsonschema = "0.64"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 url = "2"
+matrix-sdk = { version = "0.20", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding"] }
+matrix-sdk-base = "0.20" # DmRoomDefinition, not re-exported by matrix-sdk
+futures-util = "0.3"
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+
+# CLI only: SQLite, terminal and runtime crates that do not build for wasm.
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+clap = { version = "4.5", features = ["derive"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
 matrix-sdk = { version = "0.20", features = ["e2e-encryption", "sqlite", "sso-login"] }
 matrix-sdk-ui = { version = "0.20" }
-matrix-sdk-base = "0.20" # DmRoomDefinition, not re-exported by matrix-sdk
 rand = "0.10"
 inquire = "0.9"
 whoami = "2"
-futures-util = "0.3"
 indicatif = "0.18"
-chrono = { version = "0.4", features = ["serde"] }
 rusqlite = "0.41"
 is-terminal = "0.4"
 unicode-width = "0.2"
-tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "ansi"] }
 tracing-appender = "0.2"
 
+# Web app only: IndexedDB stores and the browser runtime.
+[target.'cfg(target_family = "wasm")'.dependencies]
+matrix-sdk = { version = "0.20", default-features = false, features = ["indexeddb", "js"] }
+
 [dev-dependencies]
+jsonschema = "0.64"
 tempfile = "3"

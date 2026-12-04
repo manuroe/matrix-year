@@ -5,9 +5,11 @@
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use matrix_sdk::ruma::events::StateEventType;
+#[cfg(not(target_family = "wasm"))]
 use std::path::Path;
 
 use super::types::RoomInfo;
+use crate::sdk::SdkResultExt;
 
 /// State event types needed for room list sync.
 /// Inspired by: https://github.com/matrix-org/matrix-rust-sdk/blob/matrix-sdk-ui-0.16.0/crates/matrix-sdk-ui/src/room_list_service/mod.rs#L81
@@ -39,6 +41,7 @@ const SLIDING_SYNC_BATCH_SIZE: usize = 50;
 ///
 /// * `account_id` - Matrix user ID (e.g., "@alice:example.org")
 /// * `account_dir` - Path to the account directory
+#[cfg(not(target_family = "wasm"))]
 pub async fn setup_account(
     account_id: &str,
     account_dir: &Path,
@@ -103,15 +106,18 @@ pub async fn fetch_room_list_via_sliding_sync(
     // `my reset` (which keeps that store) got only changes since the previous
     // run and found no rooms. A fresh session per crawl returns the whole list.
     let sliding = client
-        .sliding_sync("my-all")?
+        .sliding_sync("my-all")
+        .anyhow()?
         .add_cached_list(list_builder)
-        .await?
+        .await
+        .anyhow()?
         .poll_timeout(std::time::Duration::from_secs(0))
         .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
         .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))
         .with_account_data_extension(assign!(AccountData::default(), { enabled: Some(true) }))
         .build()
         .await
+        .anyhow()
         .context("Failed to build sliding sync")?;
 
     // The list handle shares state with the sync, so it reflects each response.
@@ -126,11 +132,13 @@ pub async fn fetch_room_list_via_sliding_sync(
     futures_util::pin_mut!(sync_stream);
 
     // Hidden automatically when stderr is not a terminal.
+    #[cfg(not(target_family = "wasm"))]
     let spinner = indicatif::ProgressBar::new_spinner().with_message("Syncing room list…");
+    #[cfg(not(target_family = "wasm"))]
     spinner.enable_steady_tick(std::time::Duration::from_millis(100));
 
     while let Some(result) = sync_stream.next().await {
-        result.context("Room list sync failed")?;
+        result.anyhow().context("Room list sync failed")?;
         if matches!(list.state(), SlidingSyncListLoadingState::FullyLoaded) {
             break;
         }
@@ -138,8 +146,9 @@ pub async fn fetch_room_list_via_sliding_sync(
 
     // One more iteration drains to-device messages (room keys) queued behind the room list.
     if let Some(result) = sync_stream.next().await {
-        result.context("Final sync iteration failed")?;
+        result.anyhow().context("Final sync iteration failed")?;
     }
+    #[cfg(not(target_family = "wasm"))]
     spinner.finish_and_clear();
 
     // Extract room list with latest events
