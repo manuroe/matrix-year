@@ -32,6 +32,7 @@ homeserver → crawl (sliding sync + event cache) → SDK store → stats-<windo
 - **Stats spec is the contract.** A change to stats fields touches, together: `docs/stats_spec.md`, `docs/stats_schema.json`, `src/stats.rs`, `src/commands/crawl/stats_builder.rs`, the renderer, and `examples/`. Bump `schema_version` on schema change; no backward compatibility is kept.
 - **Render modes.** Every renderer takes `full: bool` (`--full`, off by default). Extended fields, listed in stats_spec §7 "Render modes", render only when it is true, in every format; a new extended field goes on that list. Committed examples are rendered with `--full`.
 - **Account isolation.** Each command acts on accounts chosen via `AccountSelector`; one account's code path never reads another account's dir.
+- **Shared code builds for wasm.** The web app (`web/`, [docs/web.md](docs/web.md)) builds every module not marked `#[cfg(not(target_family = "wasm"))]`. Crates those modules use go in `[dependencies]`; CLI-only crates in the `cfg(not(target_family = "wasm"))` section of `Cargo.toml`. There, call `.anyhow()` (`sdk::SdkResultExt`) on SDK results before `?` or `.context()`: on wasm SDK errors are not `Send + Sync`.
 
 ## Data layout
 
@@ -57,8 +58,9 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 - `src/commands/<cmd>` — one module per command; grow a file into a folder when it needs submodules.
 - `src/commands/crawl/` — `discovery` (sliding sync), `decision` (skip/paginate per room), `pagination`, `stats_builder`.
 - `src/commands/render/` — one file per format: `md`, `html`, `card` (shareable 1080×1920 SVG, `.svg` file; counts only, never room names, user ID or display name: it is meant to be posted publicly). `html` and `card` reuse `md` helpers (`format_number`, `scope_label`, `fun_facts`, …); `card` reuses `html::esc`.
-- `src/sdk.rs` — `client_builder()` + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
+- `src/sdk.rs` — `client_builder()` (SQLite on native, IndexedDB on wasm) + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
 - `src/stats.rs` — `Stats` types mirroring the schema.
+- `web/` — the web app (crate `my-web`, wasm only, not a default workspace member): `src/lib.rs` is the wasm-bindgen API over the shared code, `index.html` + `app.js` the UI. See [docs/web.md](docs/web.md).
 
 ## Gotchas
 
@@ -83,7 +85,10 @@ Same as CI:
 cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all-features
+cargo clippy -p my-web --target wasm32-unknown-unknown -- -D warnings   # web app, in .github/workflows/pages.yml
 ```
+
+Build and serve the web app: `wasm-pack build web --target web --release --no-typescript`, then serve `web/` (see [docs/web.md](docs/web.md)).
 
 After stats or renderer changes, regenerate examples and review the diff:
 
@@ -112,6 +117,7 @@ Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
 - `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).
 - `my crawl --until <date>`.
 - Per-account `renders/` dir and `global/version.json` from the original data layout.
+- Web app: emoji verification, crawl DB and `decision`, `status`, `reset`, several accounts (see [docs/web.md](docs/web.md)).
 
 ## Non-goals
 
