@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use matrix_sdk::{AuthSession, Client};
-use rand::{distributions::Alphanumeric, Rng};
+use rand::{distr::Alphanumeric, RngExt};
 use rpassword::prompt_password;
 use std::env;
 use std::fs;
@@ -425,7 +425,7 @@ pub fn prompt(msg: &str) -> Result<String> {
 }
 
 fn generate_passphrase() -> String {
-    rand::thread_rng()
+    rand::rng()
         .sample_iter(&Alphanumeric)
         .take(64)
         .map(char::from)
