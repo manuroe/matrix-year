@@ -265,54 +265,22 @@ pub async fn maybe_verify_device(client: &Client) -> Result<()> {
 
             match choice {
                 "Emoji verification - Compare emojis with another trusted device" => {
-                        // Emoji verification: pick a verified device to verify against
-                        let devices = client
-                            .encryption()
-                            .get_user_devices(&user_id)
-                            .await
-                            .context("failed to list user devices")?;
-
-                        let trusted: Vec<_> = devices
-                            .devices()
-                            .filter(|d| {
-                                own_device
-                                    .as_ref()
-                                    .map(|od| d.device_id() != od.device_id())
-                                    .unwrap_or(true)
-                                    && d.is_verified()
-                            })
-                            .collect();
-
-                        if trusted.is_empty() {
-                            eprintln!("No other verified device found. Please choose recovery key method or verify from another device.");
+                        // Like Element: a request to our own identity goes to all our
+                        // devices over to-device messages; the first to accept wins.
+                        // Never another user's identity: the SDK would create a DM.
+                        let Some(identity) = user_identity.as_ref() else {
+                            eprintln!("No cross-signing identity found. Please choose the recovery key method.");
                             continue;
-                        }
+                        };
 
-                        eprintln!("\nSelect a trusted device to verify with:");
-                        let device_options: Vec<_> = trusted
-                            .iter()
-                            .map(|d| {
-                                let name = d.display_name().unwrap_or("(unknown)");
-                                format!("{} ({})", name, d.device_id())
-                            })
-                            .collect();
-
-                        let device_choice = inquire::Select::new("Device:", device_options.clone())
-                            .prompt()?;
-
-                        let index = device_options
-                            .iter()
-                            .position(|s| s == &device_choice)
-                            .context("Device not found")?;
-
-                        let peer = &trusted[index];
-
-                        let req = peer
-                            .request_verification()
+                        let req = identity
+                            .request_verification_with_methods(vec![
+                                matrix_sdk::ruma::events::key::verification::VerificationMethod::SasV1,
+                            ])
                             .await
                             .context("failed to request verification")?;
 
-                        eprintln!("\nAccept the verification request on the other device...");
+                        eprintln!("\nAccept the verification request on one of your other devices...");
                         match verify_with_sas(client, req).await {
                             Ok(true) => {
                                 eprintln!("✓ Device verified via SAS.");
