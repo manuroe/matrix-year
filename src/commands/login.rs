@@ -379,6 +379,12 @@ async fn verify_with_sas(
         .await
         .unwrap_or_else(|_| Err(anyhow::anyhow!("timed out waiting for the other device")));
     sync_task.abort();
+
+    // If the other device confirmed last, our `m.key.verification.done` is still
+    // queued; it only cross-signs us once it receives it. Send it before exiting.
+    if matches!(outcome, Ok(true)) {
+        crate::sdk::sync_encryption_state(client).await?;
+    }
     outcome
 }
 
