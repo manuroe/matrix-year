@@ -19,7 +19,7 @@ my logout [--user-id <@alice:example.org>]
 - Prompts for homeserver, username and password to add a new account. The homeserver can be left empty when the user ID is complete (`@alice:example.org`).
 - Stores credentials locally in `.my/accounts/<account>/meta/credentials.json` with restricted permissions (owner read/write only on Unix).
 - Persists session metadata to `.my/accounts/<account>/meta/session.json` and restores sessions automatically on subsequent runs.
-- If cross-signing is enabled and the new device is unverified, offers SAS emoji verification or guidance for recovery-key verification.
+- If cross-signing is enabled and the new device is unverified, offers emoji verification (the request goes to all your other devices, like Element), the recovery key, or skipping.
 - Supports multiple accounts: run `my login` again to add another.
 
 **Logout Behavior:**
@@ -105,11 +105,12 @@ my status [--list] [--user-id <@alice:example.org>]
 
 **Behavior:**
 
-Without `--list`, for each selected account:
-- Account directory
-- Whether `meta/session.json` and `meta/credentials.json` exist, and whether the DB passphrase and access token are stored
-- Cross-signing status (restores the SDK client)
-- Number of crawled rooms and fully crawled rooms
+Without `--list`, for each selected account (printed to stdout):
+- User ID and account directory
+- `✓ Session and credentials`, or `✗ Missing: …` naming what is missing
+- Whether this device is verified (restores the SDK client); an unverified device gets a hint: `my logout`, then `my login`
+- Number of crawled rooms, and how many were crawled back to their creation
+- Crawled history: oldest to newest crawled event
 
 With `--list`:
 - Shows all rooms with their crawl metadata.
