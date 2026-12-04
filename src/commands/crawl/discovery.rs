@@ -99,11 +99,13 @@ pub async fn fetch_room_list_via_sliding_sync(
     // device's one-time keys topped up (otherwise new messages stay undecryptable);
     // account data delivers `m.direct`, which `Room::compute_is_dm()` needs.
     // This is the process's only E2EE sliding sync, as the SDK requires.
+    // No `share_pos()`: it persists `pos` in the crypto store, so a run after
+    // `my reset` (which keeps that store) got only changes since the previous
+    // run and found no rooms. A fresh session per crawl returns the whole list.
     let sliding = client
         .sliding_sync("my-all")?
         .add_cached_list(list_builder)
         .await?
-        .share_pos()
         .poll_timeout(std::time::Duration::from_secs(0))
         .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
         .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))

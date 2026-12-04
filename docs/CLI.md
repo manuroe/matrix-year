@@ -193,7 +193,7 @@ my crawl 2026 --user-id @alice:example.org
 
 ### `reset`
 
-Clear all crawl metadata and SDK data while preserving account credentials. This is useful for troubleshooting, testing fresh crawls, or resetting after SDK database corruption. **Note:** This does not log you out—credentials remain intact.
+Delete crawled data (crawl metadata, SDK room state, event and media caches) so the next crawl refetches it. Asks for confirmation. Keeps credentials and this device's encryption keys: the device stays logged in and verified.
 
 **Usage:**
 ```bash

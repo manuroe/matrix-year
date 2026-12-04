@@ -48,7 +48,7 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
     └── stats-<window>.json           # crawl output, render input
 ```
 
-`my reset` deletes `db.sqlite` and `sdk/`, keeps `meta/`. `my logout` deletes the whole account dir.
+`my reset` deletes `db.sqlite` and the SDK state, event-cache and media stores; it keeps `meta/` and `sdk/matrix-sdk-crypto.sqlite3` (this device's keys: deleting them breaks the still-logged-in device). `my logout` deletes the whole account dir.
 
 ## Code map
 
