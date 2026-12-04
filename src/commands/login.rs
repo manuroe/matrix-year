@@ -23,17 +23,11 @@ pub async fn run(user_id_flag: Option<String>) -> Result<()> {
 
     // List existing accounts for information when no --user-id provided
     if user_id_flag.is_none() {
-        let mut existing_accounts = Vec::new();
-        if accounts_root.exists() {
-            for entry in fs::read_dir(&accounts_root)? {
-                let entry = entry?;
-                if entry.file_type()?.is_dir() {
-                    let dirname = entry.file_name().to_string_lossy().to_string();
-                    let uid = dirname.replace('_', ":");
-                    existing_accounts.push(uid);
-                }
-            }
-        }
+        let existing_accounts: Vec<String> =
+            crate::account_selector::AccountSelector::discover_accounts()?
+                .into_iter()
+                .map(|(uid, _)| uid)
+                .collect();
 
         if !existing_accounts.is_empty() {
             eprintln!("Existing accounts:");

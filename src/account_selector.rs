@@ -2,9 +2,26 @@ use anyhow::{Context, Result};
 use inquire::MultiSelect;
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::commands::login::{account_id_to_dirname, resolve_data_root};
+
+/// User ID of an account dir, read from `meta/session.json`.
+///
+/// The dir name alone is ambiguous (`:` became `_`, but localparts may contain
+/// `_`): it is only the fallback for a dir without a session.
+pub fn account_user_id(account_dir: &Path) -> String {
+    fs::read(account_dir.join("meta/session.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .and_then(|meta| meta["user_id"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| {
+            account_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().replace('_', ":"))
+                .unwrap_or_default()
+        })
+}
 
 /// Preferences for account selection, stored globally.
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -76,10 +93,8 @@ impl AccountSelector {
         for entry in fs::read_dir(&accounts_root).context("Failed to read accounts directory")? {
             let entry = entry?;
             if entry.file_type()?.is_dir() {
-                let dirname = entry.file_name().to_string_lossy().to_string();
-                let uid = dirname.replace('_', ":");
                 let account_dir = entry.path();
-                accounts.push((uid, account_dir));
+                accounts.push((account_user_id(&account_dir), account_dir));
             }
         }
 
@@ -240,6 +255,11 @@ mod tests {
             let account_dirname = account_id.replace(':', "_");
             let account_path = accounts_dir.join(&account_dirname);
             fs::create_dir_all(account_path.join("meta")).unwrap();
+            fs::write(
+                account_path.join("meta/session.json"),
+                format!(r#"{{"user_id":"{account_id}"}}"#),
+            )
+            .unwrap();
         }
 
         temp_dir
@@ -335,6 +355,18 @@ mod tests {
         assert_eq!(accounts.len(), 1);
         assert_eq!(accounts[0].0, "@alice:example.org");
         assert!(accounts[0].1.exists());
+
+        env::remove_var("MY_DATA_DIR");
+    }
+
+    #[test]
+    fn test_discover_accounts_underscore_in_localpart() {
+        let _lock = ENV_MUTEX.lock().unwrap();
+        let temp_dir = setup_test_env(&["@foo_bar:example.org"]);
+        env::set_var("MY_DATA_DIR", temp_dir.path());
+
+        let accounts = AccountSelector::discover_accounts().unwrap();
+        assert_eq!(accounts[0].0, "@foo_bar:example.org");
 
         env::remove_var("MY_DATA_DIR");
     }
