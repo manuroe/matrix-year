@@ -490,7 +490,7 @@ fn rank_top_rooms(
     room_message_counts: &mut [(String, Option<String>, RoomType, i32)],
     messages_sent: i32,
 ) -> Result<Vec<RoomEntry>> {
-    room_message_counts.sort_by(|a, b| b.3.cmp(&a.3));
+    room_message_counts.sort_by_key(|b| std::cmp::Reverse(b.3));
 
     Ok(room_message_counts
         .iter()
@@ -515,7 +515,7 @@ fn rank_top_rooms(
 /// Ranks top emojis by reaction count (private).
 fn rank_top_emojis(emojis: HashMap<String, i32>) -> Result<Vec<EmojiEntry>> {
     let mut emoji_vec: Vec<_> = emojis.into_iter().collect();
-    emoji_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    emoji_vec.sort_by_key(|b| std::cmp::Reverse(b.1));
 
     Ok(emoji_vec
         .into_iter()
@@ -527,7 +527,7 @@ fn rank_top_emojis(emojis: HashMap<String, i32>) -> Result<Vec<EmojiEntry>> {
 /// Ranks top messages by reaction count (private).
 fn rank_top_messages(messages: HashMap<String, i32>) -> Result<Vec<MessageReactionEntry>> {
     let mut message_vec: Vec<_> = messages.into_iter().collect();
-    message_vec.sort_by(|a, b| b.1.cmp(&a.1));
+    message_vec.sort_by_key(|b| std::cmp::Reverse(b.1));
 
     Ok(message_vec
         .into_iter()
