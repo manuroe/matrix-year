@@ -1,4 +1,6 @@
 // Library exports for testing
+#![recursion_limit = "256"]
+
 pub mod account_selector;
 pub mod commands;
 pub mod logging;

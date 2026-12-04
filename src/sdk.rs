@@ -85,12 +85,6 @@ pub async fn restore_client_for_account(account_dir: &Path, account_id: &str) ->
         .await
         .context("Failed to restore session")?;
 
-    // Subscribe event cache immediately so it captures all sync events
-    client
-        .event_cache()
-        .subscribe()
-        .context("Failed to subscribe event cache")?;
-
     Ok(client)
 }
 
@@ -105,12 +99,12 @@ pub async fn sync_encryption_state(client: &Client) -> Result<()> {
         .sliding_sync("enc-verify")?
         .poll_timeout(std::time::Duration::from_secs(0))
         .with_to_device_extension(assign!(
-            matrix_sdk::ruma::api::client::sync::sync_events::v5::request::ToDevice::default(),
-            { enabled: Some(true) }
+            matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::ToDevice::default(),
+            { enabled: true }
         ))
         .with_e2ee_extension(assign!(
-            matrix_sdk::ruma::api::client::sync::sync_events::v5::request::E2EE::default(),
-            { enabled: Some(true) }
+            matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::E2EE::default(),
+            { enabled: true }
         ))
         .build()
         .await?;
