@@ -290,8 +290,20 @@ pub async fn check_verification_state(
     // Restore the client for this account
     let client = crate::sdk::restore_client_for_account(account_dir, account_id).await?;
 
-    // Perform minimal sync to update verification_state
-    crate::sdk::sync_encryption_state(&client).await?;
+    // One /keys/query for our own user refreshes verification_state.
+    client
+        .encryption()
+        .wait_for_e2ee_initialization_tasks()
+        .await;
+    let own_user_id = client
+        .user_id()
+        .context("No user ID after restore")?
+        .to_owned();
+    client
+        .encryption()
+        .request_user_identity(&own_user_id)
+        .await
+        .context("Failed to query own cross-signing identity")?;
 
     // Check if cross-signing is set up on the account
     let xsign_enabled = client

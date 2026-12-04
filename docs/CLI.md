@@ -16,7 +16,7 @@ my logout [--user-id <@alice:example.org>]
 
 **Login Behavior:**
 - Displays existing logged-in accounts for reference (if any).
-- Prompts for homeserver, username and password to add a new account.
+- Prompts for homeserver, username and password to add a new account. The homeserver can be left empty when the user ID is complete (`@alice:example.org`).
 - Stores credentials locally in `.my/accounts/<account>/meta/credentials.json` with restricted permissions (owner read/write only on Unix).
 - Persists session metadata to `.my/accounts/<account>/meta/session.json` and restores sessions automatically on subsequent runs.
 - If cross-signing is enabled and the new device is unverified, offers SAS emoji verification or guidance for recovery-key verification.

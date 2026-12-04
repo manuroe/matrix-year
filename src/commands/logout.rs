@@ -3,8 +3,8 @@ use inquire::MultiSelect;
 use matrix_sdk::authentication::matrix::MatrixSession;
 use matrix_sdk::authentication::SessionTokens;
 use matrix_sdk::ruma::{OwnedDeviceId, OwnedUserId, UserId};
+use matrix_sdk::AuthSession;
 use matrix_sdk::SessionMeta;
-use matrix_sdk::{AuthSession, Client};
 use std::fs;
 use std::path::Path;
 use url::Url;
@@ -149,11 +149,11 @@ async fn logout_from_homeserver(account_id: &str, account_dir: &Path) -> Result<
         Url::parse(&meta_file.homeserver).context("Invalid homeserver URL in session.json")?;
 
     // Build client with stored passphrase and homeserver URL
-    let client = Client::builder()
+    let client = crate::sdk::client_builder(sdk_store_dir, &passphrase)
         .homeserver_url(url)
-        .sqlite_store(sdk_store_dir, Some(&passphrase))
         .build()
         .await?;
+    crate::sdk::stay_offline(&client).await?;
 
     // Restore session
     if meta_path.exists() {

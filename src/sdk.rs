@@ -4,9 +4,12 @@
 /// - Restoring a Matrix SDK Client for a given account
 /// - Synchronizing encryption state via minimal sliding sync
 use anyhow::{Context, Result};
-use matrix_sdk::Client;
+use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
+use matrix_sdk::sliding_sync::SlidingSync;
+use matrix_sdk::{Client, ClientBuilder};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 use url::Url;
 
 /// Minimum number of sync iterations required to ensure encryption state
@@ -16,6 +19,38 @@ use url::Url;
 /// Testing showed that 3 iterations reliably synchronizes the verification
 /// state, while fewer iterations may leave the state incomplete.
 const MIN_SYNC_ITERATIONS_FOR_VERIFICATION: usize = 3;
+
+/// Client builder shared by every command: SQLite store plus E2EE settings.
+///
+/// The settings equal the SDK defaults today; they are spelled out so a future
+/// default change cannot make `my` create cross-signing or a key backup
+/// (golden rule 2). Room keys are downloaded explicitly, per room, by the crawl.
+pub fn client_builder(sdk_store_dir: PathBuf, passphrase: &str) -> ClientBuilder {
+    Client::builder()
+        .sqlite_store(sdk_store_dir, Some(passphrase))
+        .with_encryption_settings(EncryptionSettings {
+            auto_enable_cross_signing: false,
+            auto_enable_backups: false,
+            backup_download_strategy: BackupDownloadStrategy::Manual,
+        })
+}
+
+/// Makes every later sync request leave the user's presence untouched.
+///
+/// The SDK sends `set_presence: online` with each sync by default, which would
+/// mark the user online (golden rule 1). With `immediate = false` this only
+/// changes the client's local default: no request is sent.
+pub async fn stay_offline(client: &Client) -> Result<()> {
+    #[allow(clippy::disallowed_methods)]
+    client
+        .set_presence(
+            matrix_sdk::ruma::presence::PresenceState::Offline,
+            None,
+            false,
+        )
+        .await
+        .context("Failed to set sync presence")
+}
 
 /// Restore a Matrix SDK Client for a given account.
 ///
@@ -56,12 +91,12 @@ pub async fn restore_client_for_account(account_dir: &Path, account_id: &str) ->
 
     let homeserver_url = Url::parse(homeserver)?;
 
-    let client = Client::builder()
+    let client = client_builder(sdk_store_dir, &passphrase)
         .homeserver_url(homeserver_url)
-        .sqlite_store(sdk_store_dir, Some(&passphrase))
         .build()
         .await
         .context("Failed to build client")?;
+    stay_offline(&client).await?;
 
     let user_id_parsed = UserId::parse(account_id)?;
     let device_id_str = session_meta["device_id"]
@@ -88,26 +123,32 @@ pub async fn restore_client_for_account(account_dir: &Path, account_id: &str) ->
     Ok(client)
 }
 
+/// Sliding sync carrying only to-device messages and E2EE data (no room lists).
+///
+/// `poll_timeout` is how long the server may hold a request open waiting for
+/// new data: zero for one-shot catch-up, longer to wait for a peer device.
+pub async fn encryption_sliding_sync(
+    client: &Client,
+    poll_timeout: Duration,
+) -> Result<SlidingSync> {
+    use matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::{ToDevice, E2EE};
+    use matrix_sdk::ruma::assign;
+
+    Ok(client
+        .sliding_sync("enc-verify")?
+        .poll_timeout(poll_timeout)
+        .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
+        .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))
+        .build()
+        .await?)
+}
+
 /// Run a minimal sliding sync to update encryption state.
 /// This ensures verification_state gets updated without needing a full /sync loop.
 pub async fn sync_encryption_state(client: &Client) -> Result<()> {
     use futures_util::StreamExt;
-    use matrix_sdk::ruma::assign;
 
-    // Create a minimal sliding sync for encryption only (no room lists)
-    let sliding_sync = client
-        .sliding_sync("enc-verify")?
-        .poll_timeout(std::time::Duration::from_secs(0))
-        .with_to_device_extension(assign!(
-            matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::ToDevice::default(),
-            { enabled: true }
-        ))
-        .with_e2ee_extension(assign!(
-            matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::E2EE::default(),
-            { enabled: true }
-        ))
-        .build()
-        .await?;
+    let sliding_sync = encryption_sliding_sync(client, Duration::ZERO).await?;
 
     let stream = sliding_sync.sync();
     futures_util::pin_mut!(stream);

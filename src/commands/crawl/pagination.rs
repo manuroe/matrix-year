@@ -5,7 +5,7 @@
 use anyhow::{Context, Result};
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::types::{DetailedPaginationStats, RoomCrawlStats};
@@ -104,154 +104,20 @@ where
         active_dates: HashMap::new(),
     };
 
-    // Tracks the number of events processed (for progress only). This includes
-    // events outside the requested window to ensure the spinner count
-    // monotonically increases as we load more history.
-    let mut progress_events: usize = 0;
+    let mut processor = EventProcessor {
+        room_id: &room_id,
+        user_id,
+        window_start_ts,
+        window_end_ts,
+        processed_event_ids: HashSet::new(),
+        progress_events: 0,
+        pending_reactions: Vec::new(),
+    };
 
-    let mut stop_at_window = false;
-
-    // Track event IDs we've already processed to avoid double-counting
-    let mut processed_event_ids = std::collections::HashSet::new();
-
-    // Load all events currently in the cache before starting backward pagination
-    let cached_events = room_event_cache.events().await?;
-
-    // Process all cached events first
-    for event in cached_events.iter() {
-        let event_id_str = event.event_id().map(|id| id.to_string());
-
-        // Skip if already processed (deduplication by stable event ID only)
-        // Events without IDs are rare in Matrix and may be double-counted, but deduplicating
-        // by timestamp alone is unreliable as multiple events can share the same timestamp.
-        if let Some(ref event_id) = event_id_str {
-            if processed_event_ids.contains(event_id) {
-                continue;
-            }
-            processed_event_ids.insert(event_id.clone());
-        }
-
-        let ts_millis_opt: Option<i64> = event.timestamp().map(|ts| ts.get().into());
-
-        let Some(ts_millis) = ts_millis_opt else {
-            continue;
-        };
-
-        // Track oldest/newest events for metadata (regardless of window)
-        if stats.oldest_ts.is_none_or(|old_ts| ts_millis < old_ts) {
-            stats.oldest_ts = Some(ts_millis);
-            stats.oldest_event_id = event_id_str.clone();
-        }
-        if stats.newest_ts.is_none_or(|new_ts| ts_millis > new_ts) {
-            stats.newest_ts = Some(ts_millis);
-            stats.newest_event_id = event_id_str.clone();
-        }
-
-        // Count event for progress regardless of window inclusion
-        progress_events += 1;
-
-        // Skip events outside the window for statistics aggregation
-        if let Some(start) = window_start_ts {
-            if ts_millis < start {
-                continue;
-            }
-        }
-        if ts_millis > window_end_ts {
-            continue;
-        }
-
-        stats.total_events += 1;
-
-        // Convert timestamp to local datetime for bucketing
-        let dt = Local.timestamp_millis_opt(ts_millis).single();
-        let Some(dt) = dt else {
-            continue;
-        };
-
-        // Deserialize event for detailed processing
-        let Ok(deserialized) = event.raw().deserialize() else {
-            continue;
-        };
-
-        let sender = deserialized.sender();
-        let is_user_event = sender == user_id;
-
-        // Process different event types
-        match deserialized {
-            AnySyncTimelineEvent::MessageLike(msg_event) => {
-                match msg_event {
-                    AnySyncMessageLikeEvent::RoomMessage(_)
-                    | AnySyncMessageLikeEvent::RoomEncrypted(_) => {
-                        // Window-specific stats
-                        if is_user_event {
-                            stats.user_events += 1;
-
-                            // Temporal bucketing (only for user's messages)
-                            let year = dt.year().to_string();
-                            let month = format!("{:02}", dt.month());
-                            let iso_week = dt.iso_week();
-                            let week = format!("{}-W{:02}", iso_week.year(), iso_week.week());
-                            let weekday = dt.weekday().number_from_monday().to_string();
-                            let day = dt.format("%Y-%m-%d").to_string();
-                            let hour = format!("{:02}", dt.hour());
-
-                            *stats.by_year.entry(year).or_insert(0) += 1;
-                            *stats.by_month.entry(month).or_insert(0) += 1;
-                            *stats.by_week.entry(week).or_insert(0) += 1;
-                            *stats.by_weekday.entry(weekday).or_insert(0) += 1;
-                            *stats.by_day.entry(day.clone()).or_insert(0) += 1;
-                            *stats.by_hour.entry(hour).or_insert(0) += 1;
-
-                            // Track active dates
-                            stats.active_dates.insert(day, true);
-
-                            // Store user's message ID for reaction filtering
-                            if let Some(ref event_id) = event_id_str {
-                                stats
-                                    .user_message_ids
-                                    .insert(event_id.clone(), room_id.clone());
-                            }
-                        }
-                    }
-                    AnySyncMessageLikeEvent::Reaction(r) => {
-                        // Track reactions
-                        let content = r.as_original().map(|o| &o.content);
-                        if let Some(content) = content {
-                            // Extract emoji from annotation
-                            let emoji = content.relates_to.key.clone();
-                            let event_id = content.relates_to.event_id.to_string();
-
-                            // Only track reactions on user's messages
-                            // NOTE: This approach has a known limitation: if a reaction event
-                            // is encountered before its corresponding message event (in cached
-                            // events or pagination batches), the reaction will be skipped because
-                            // the message ID is not yet in user_message_ids. Since pagination
-                            // proceeds backward from recent to older events, reactions are
-                            // typically processed before their messages, so most reactions may
-                            // be skipped. A two-pass approach or forward-first traversal would
-                            // be needed to fully capture reactions.
-                            if stats.user_message_ids.contains_key(&event_id) {
-                                *stats.reactions_by_emoji.entry(emoji).or_insert(0) += 1;
-                                *stats.reactions_by_message.entry(event_id).or_insert(0) += 1;
-                            }
-                        }
-                    }
-                    _ => {
-                        // Other message-like events (edits, redactions, etc.) - ignore for now
-                    }
-                }
-            }
-            AnySyncTimelineEvent::State(state_event) => {
-                // Check for room creation by this user
-                if matches!(
-                    state_event,
-                    matrix_sdk::ruma::events::AnySyncStateEvent::RoomCreate(_)
-                ) && is_user_event
-                {
-                    stats.room_created_by_user = true;
-                }
-            }
-        }
+    // Events already in the cache first. Unlike paginated batches, they don't
+    // stop the crawl at the window start.
+    for event in room_event_cache.events().await?.iter() {
+        processor.process(&mut stats, event);
     }
 
     loop {
@@ -260,153 +126,32 @@ where
             .await
             .context("Pagination failed")?;
 
-        if outcome.events.is_empty() {
-            if outcome.reached_start {
-                stats.fully_crawled = true;
-            }
-            break;
-        }
-
         // Mark as fully crawled but still process these final events
         if outcome.reached_start {
             stats.fully_crawled = true;
         }
-
-        for event in outcome.events.iter() {
-            let event_id_str = event.event_id().map(|id| id.to_string());
-
-            // Skip if already processed (deduplication by stable event ID only)
-            // Events without IDs are rare in Matrix and may be double-counted, but deduplicating
-            // by timestamp alone is unreliable as multiple events can share the same timestamp.
-            if let Some(ref event_id) = event_id_str {
-                if processed_event_ids.contains(event_id) {
-                    continue;
-                }
-                processed_event_ids.insert(event_id.clone());
-            }
-
-            let ts_millis_opt: Option<i64> = event.timestamp().map(|ts| ts.get().into());
-
-            // If there's no timestamp, we cannot bucket or filter; skip further processing
-            let Some(ts_millis) = ts_millis_opt else {
-                continue;
-            };
-
-            // Track oldest/newest events for metadata (regardless of window)
-            if stats.oldest_ts.is_none_or(|old_ts| ts_millis < old_ts) {
-                stats.oldest_ts = Some(ts_millis);
-                stats.oldest_event_id = event_id_str.clone();
-            }
-            if stats.newest_ts.is_none_or(|new_ts| ts_millis > new_ts) {
-                stats.newest_ts = Some(ts_millis);
-                stats.newest_event_id = event_id_str.clone();
-            }
-
-            // Count event for progress regardless of window inclusion
-            progress_events += 1;
-
-            // Skip events outside the window for statistics aggregation
-            if let Some(start) = window_start_ts {
-                if ts_millis < start {
-                    stop_at_window = true;
-                    continue;
-                }
-            }
-            if ts_millis > window_end_ts {
-                continue;
-            }
-
-            stats.total_events += 1;
-
-            // Convert timestamp to local datetime for bucketing
-            let dt = Local.timestamp_millis_opt(ts_millis).single();
-            let Some(dt) = dt else {
-                continue;
-            };
-
-            // Deserialize event for detailed processing
-            let Ok(deserialized) = event.raw().deserialize() else {
-                continue;
-            };
-
-            let sender = deserialized.sender();
-            let is_user_event = sender == user_id;
-
-            // Process different event types
-            match deserialized {
-                AnySyncTimelineEvent::MessageLike(msg_event) => {
-                    match msg_event {
-                        AnySyncMessageLikeEvent::RoomMessage(_)
-                        | AnySyncMessageLikeEvent::RoomEncrypted(_) => {
-                            if is_user_event {
-                                stats.user_events += 1;
-
-                                // Temporal bucketing (only for user's messages)
-                                let year = dt.year().to_string();
-                                let month = format!("{:02}", dt.month());
-                                let iso_week = dt.iso_week();
-                                let week = format!("{}-W{:02}", iso_week.year(), iso_week.week());
-                                let weekday = dt.weekday().number_from_monday().to_string();
-                                let day = dt.format("%Y-%m-%d").to_string();
-                                let hour = format!("{:02}", dt.hour());
-
-                                *stats.by_year.entry(year).or_insert(0) += 1;
-                                *stats.by_month.entry(month).or_insert(0) += 1;
-                                *stats.by_week.entry(week).or_insert(0) += 1;
-                                *stats.by_weekday.entry(weekday).or_insert(0) += 1;
-                                *stats.by_day.entry(day.clone()).or_insert(0) += 1;
-                                *stats.by_hour.entry(hour).or_insert(0) += 1;
-
-                                // Track active dates
-                                stats.active_dates.insert(day, true);
-
-                                // Store user's message ID for reaction filtering
-                                if let Some(ref event_id) = event_id_str {
-                                    stats
-                                        .user_message_ids
-                                        .insert(event_id.clone(), room_id.clone());
-                                }
-                            }
-                        }
-                        AnySyncMessageLikeEvent::Reaction(r) => {
-                            // Track reactions
-                            let content = r.as_original().map(|o| &o.content);
-                            if let Some(content) = content {
-                                // Extract emoji from annotation
-                                let emoji = content.relates_to.key.clone();
-                                let event_id = content.relates_to.event_id.to_string();
-
-                                // Only track reactions on user's messages
-                                if stats.user_message_ids.contains_key(&event_id) {
-                                    *stats.reactions_by_emoji.entry(emoji).or_insert(0) += 1;
-                                    *stats.reactions_by_message.entry(event_id).or_insert(0) += 1;
-                                }
-                            }
-                        }
-                        _ => {
-                            // Other message-like events (edits, redactions, etc.) - ignore for now
-                        }
-                    }
-                }
-                AnySyncTimelineEvent::State(state_event) => {
-                    // Check for room creation by this user
-                    if matches!(
-                        state_event,
-                        matrix_sdk::ruma::events::AnySyncStateEvent::RoomCreate(_)
-                    ) && is_user_event
-                    {
-                        stats.room_created_by_user = true;
-                    }
-                }
-            }
+        if outcome.events.is_empty() {
+            break;
         }
 
-        progress_callback(room_name, stats.oldest_ts, stats.newest_ts, progress_events);
+        let mut stop_at_window = false;
+        for event in outcome.events.iter() {
+            stop_at_window |= processor.process(&mut stats, event);
+        }
+
+        progress_callback(
+            room_name,
+            stats.oldest_ts,
+            stats.newest_ts,
+            processor.progress_events,
+        );
 
         if stop_at_window || stats.fully_crawled {
             break;
         }
     }
+
+    processor.resolve_reactions(&mut stats);
 
     // Build RoomCrawlStats for DB updates
     let crawl_stats = RoomCrawlStats {
@@ -422,4 +167,274 @@ where
     };
 
     Ok((crawl_stats, stats))
+}
+
+/// Aggregates events into `DetailedPaginationStats`, for cached and paginated
+/// events alike.
+struct EventProcessor<'a> {
+    room_id: &'a str,
+    user_id: &'a str,
+    window_start_ts: Option<i64>,
+    window_end_ts: i64,
+    /// Deduplication by stable event ID. Events without IDs are rare and may be
+    /// double-counted; timestamps are not unique enough to deduplicate on.
+    processed_event_ids: HashSet<String>,
+    /// All events seen, including those outside the window, so the progress
+    /// count grows monotonically.
+    progress_events: usize,
+    /// In-window reactions as (target event ID, emoji). Back-pagination meets a
+    /// reaction before the message it targets, so they are matched after the crawl.
+    pending_reactions: Vec<(String, String)>,
+}
+
+impl EventProcessor<'_> {
+    /// Adds one event to `stats`. Returns true if it is older than the window start.
+    fn process(
+        &mut self,
+        stats: &mut DetailedPaginationStats,
+        event: &matrix_sdk::deserialized_responses::TimelineEvent,
+    ) -> bool {
+        use matrix_sdk::ruma::events::room::{encrypted, message};
+
+        let event_id_str = event.event_id().map(|id| id.to_string());
+        if let Some(ref event_id) = event_id_str {
+            if !self.processed_event_ids.insert(event_id.clone()) {
+                return false;
+            }
+        }
+
+        // Without a timestamp we cannot bucket or filter
+        let Some(ts_millis) = event.timestamp().map(|ts| i64::from(ts.get())) else {
+            return false;
+        };
+
+        // Track oldest/newest events for metadata (regardless of window)
+        if stats.oldest_ts.is_none_or(|old_ts| ts_millis < old_ts) {
+            stats.oldest_ts = Some(ts_millis);
+            stats.oldest_event_id = event_id_str.clone();
+        }
+        if stats.newest_ts.is_none_or(|new_ts| ts_millis > new_ts) {
+            stats.newest_ts = Some(ts_millis);
+            stats.newest_event_id = event_id_str.clone();
+        }
+
+        self.progress_events += 1;
+
+        // Skip events outside the window for statistics aggregation
+        if self.window_start_ts.is_some_and(|start| ts_millis < start) {
+            return true;
+        }
+        if ts_millis > self.window_end_ts {
+            return false;
+        }
+
+        stats.total_events += 1;
+
+        let Some(dt) = Local.timestamp_millis_opt(ts_millis).single() else {
+            return false;
+        };
+        let Ok(deserialized) = event.raw().deserialize() else {
+            return false;
+        };
+        let is_user_event = deserialized.sender() == self.user_id;
+
+        match deserialized {
+            AnySyncTimelineEvent::MessageLike(msg_event) => {
+                // A message is an original `m.room.message`, or an undecryptable
+                // event that is neither an edit nor a reaction (their relation
+                // stays in clear text).
+                let is_message = match &msg_event {
+                    AnySyncMessageLikeEvent::RoomMessage(m) => !m.as_original().is_some_and(|o| {
+                        matches!(
+                            o.content.relates_to,
+                            Some(message::Relation::Replacement(_))
+                        )
+                    }),
+                    AnySyncMessageLikeEvent::RoomEncrypted(e) => {
+                        !e.as_original().is_some_and(|o| {
+                            matches!(
+                                o.content.relates_to,
+                                Some(
+                                    encrypted::Relation::Replacement(_)
+                                        | encrypted::Relation::Annotation(_)
+                                )
+                            )
+                        })
+                    }
+                    _ => false,
+                };
+
+                if is_message && is_user_event {
+                    stats.user_events += 1;
+
+                    // Temporal bucketing (only for user's messages)
+                    let iso_week = dt.iso_week();
+                    let day = dt.format("%Y-%m-%d").to_string();
+                    *stats.by_year.entry(dt.year().to_string()).or_insert(0) += 1;
+                    *stats
+                        .by_month
+                        .entry(format!("{:02}", dt.month()))
+                        .or_insert(0) += 1;
+                    *stats
+                        .by_week
+                        .entry(format!("{}-W{:02}", iso_week.year(), iso_week.week()))
+                        .or_insert(0) += 1;
+                    *stats
+                        .by_weekday
+                        .entry(dt.weekday().number_from_monday().to_string())
+                        .or_insert(0) += 1;
+                    *stats.by_day.entry(day.clone()).or_insert(0) += 1;
+                    *stats
+                        .by_hour
+                        .entry(format!("{:02}", dt.hour()))
+                        .or_insert(0) += 1;
+                    stats.active_dates.insert(day, true);
+
+                    // Store user's message ID for reaction matching
+                    if let Some(event_id) = event_id_str {
+                        stats
+                            .user_message_ids
+                            .insert(event_id, self.room_id.to_owned());
+                    }
+                } else if let AnySyncMessageLikeEvent::Reaction(r) = msg_event {
+                    if let Some(original) = r.as_original() {
+                        let relates_to = &original.content.relates_to;
+                        self.pending_reactions
+                            .push((relates_to.event_id.to_string(), relates_to.key.clone()));
+                    }
+                }
+            }
+            AnySyncTimelineEvent::State(state_event) => {
+                if is_user_event
+                    && matches!(
+                        state_event,
+                        matrix_sdk::ruma::events::AnySyncStateEvent::RoomCreate(_)
+                    )
+                {
+                    stats.room_created_by_user = true;
+                }
+            }
+        }
+
+        false
+    }
+
+    /// Counts the pending reactions that target the user's messages.
+    fn resolve_reactions(self, stats: &mut DetailedPaginationStats) {
+        for (target_id, emoji) in self.pending_reactions {
+            if stats.user_message_ids.contains_key(&target_id) {
+                *stats.reactions_by_emoji.entry(emoji).or_insert(0) += 1;
+                *stats.reactions_by_message.entry(target_id).or_insert(0) += 1;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use matrix_sdk::deserialized_responses::TimelineEvent;
+    use matrix_sdk::ruma::serde::Raw;
+    use serde_json::json;
+
+    const ME: &str = "@me:example.org";
+
+    fn event(
+        id: &str,
+        sender: &str,
+        ts: i64,
+        kind: &str,
+        content: serde_json::Value,
+    ) -> TimelineEvent {
+        TimelineEvent::from_plaintext(
+            serde_json::from_value::<Raw<_>>(json!({
+                "event_id": id,
+                "sender": sender,
+                "origin_server_ts": ts,
+                "type": kind,
+                "content": content,
+            }))
+            .unwrap(),
+        )
+    }
+
+    fn megolm(relates_to: serde_json::Value) -> serde_json::Value {
+        json!({
+            "algorithm": "m.megolm.v1.aes-sha2",
+            "ciphertext": "AwgA",
+            "sender_key": "key",
+            "device_id": "DEVICE",
+            "session_id": "session",
+            "m.relates_to": relates_to,
+        })
+    }
+
+    #[test]
+    fn counts_original_messages_and_reactions_seen_before_their_target() {
+        let text = json!({ "msgtype": "m.text", "body": "hi" });
+        // Newest first, as back-pagination delivers them.
+        let events = [
+            event(
+                "$react",
+                "@bob:example.org",
+                3000,
+                "m.reaction",
+                json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": "$m1", "key": "👍" } }),
+            ),
+            event(
+                "$edit",
+                ME,
+                2500,
+                "m.room.message",
+                json!({
+                    "msgtype": "m.text", "body": "* hello",
+                    "m.new_content": { "msgtype": "m.text", "body": "hello" },
+                    "m.relates_to": { "rel_type": "m.replace", "event_id": "$m1" },
+                }),
+            ),
+            event("$m1", ME, 2000, "m.room.message", text.clone()),
+            event(
+                "$utd_edit",
+                ME,
+                1600,
+                "m.room.encrypted",
+                megolm(json!({ "rel_type": "m.replace", "event_id": "$m1" })),
+            ),
+            event(
+                "$utd_react",
+                ME,
+                1500,
+                "m.room.encrypted",
+                megolm(json!({ "rel_type": "m.annotation", "event_id": "$x", "key": "🎉" })),
+            ),
+            event("$bob", "@bob:example.org", 1200, "m.room.message", text),
+            event(
+                "$utd",
+                ME,
+                1000,
+                "m.room.encrypted",
+                megolm(serde_json::Value::Null),
+            ),
+        ];
+
+        let mut stats = DetailedPaginationStats::default();
+        let mut processor = EventProcessor {
+            room_id: "!room:example.org",
+            user_id: ME,
+            window_start_ts: None,
+            window_end_ts: i64::MAX,
+            processed_event_ids: HashSet::new(),
+            progress_events: 0,
+            pending_reactions: Vec::new(),
+        };
+        for e in &events {
+            processor.process(&mut stats, e);
+        }
+        processor.resolve_reactions(&mut stats);
+
+        assert_eq!(stats.total_events, 7);
+        assert_eq!(stats.user_events, 2, "only $m1 and $utd are messages");
+        assert_eq!(stats.reactions_by_emoji.get("👍"), Some(&1));
+        assert_eq!(stats.reactions_by_message.get("$m1"), Some(&1));
+    }
 }

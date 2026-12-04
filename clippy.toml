@@ -59,4 +59,10 @@ disallowed-methods = [
     { path = "matrix_sdk::encryption::recovery::Recovery::reset_identity", reason = "never touch the user's E2EE setup" },
     { path = "matrix_sdk::encryption::backups::Backups::create", reason = "never touch the user's E2EE setup" },
     { path = "matrix_sdk::encryption::backups::Backups::disable", reason = "never touch the user's E2EE setup" },
+    { path = "matrix_sdk::encryption::backups::Backups::disable_and_delete", reason = "never touch the user's E2EE setup" },
+    { path = "matrix_sdk::encryption::recovery::Recovery::recover_and_fix_backup", reason = "deletes and recreates the backup: use `recover`" },
+    { path = "matrix_sdk::encryption::recovery::Recovery::recover_and_reset", reason = "never touch the user's E2EE setup: use `recover`" },
+    { path = "matrix_sdk::encryption::secret_storage::SecretStorage::create_secret_store", reason = "never touch the user's E2EE setup" },
+    { path = "matrix_sdk::encryption::secret_storage::SecretStore::export_secrets", reason = "never touch the user's E2EE setup" },
+    { path = "matrix_sdk::encryption::Encryption::dehydrated_devices", reason = "creates or rotates devices" },
 ]

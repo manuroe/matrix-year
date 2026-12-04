@@ -48,6 +48,7 @@ pub struct RoomCrawlStats {
 ///
 /// Extends basic pagination aggregates with temporal bucketing, reaction tracking,
 /// and room creation detection. All data is aggregated in-memory during event iteration.
+#[derive(Default)]
 pub struct DetailedPaginationStats {
     // Basic metadata (same as PaginationAggregates)
     pub fully_crawled: bool,

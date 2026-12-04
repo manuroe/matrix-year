@@ -8,7 +8,7 @@ User-facing commands: `my --help`, [docs/CLI.md](docs/CLI.md). Stats contract: [
 
 Break one only with the user's explicit agreement.
 
-1. **Read-only on the account.** `my` never changes what the user or anyone else sees on Matrix: no room events (messages, reactions, edits, redactions), no read receipts, typing or presence, no joins, leaves or invites, no profile, room-state or account-data changes. The only allowed server writes concern `my`'s own device: creating it at login, the E2EE key uploads and verification needed to decrypt, and deleting it at logout. `clippy.toml` (`disallowed-methods`) blocks the known write APIs; add any new one you meet.
+1. **Read-only on the account.** `my` never changes what the user or anyone else sees on Matrix: no room events (messages, reactions, edits, redactions), no read receipts, typing or presence, no joins, leaves or invites, no profile, room-state or account-data changes. The only allowed server writes concern `my`'s own device: creating it at login, the E2EE key uploads and verification needed to decrypt, uploading this device's room keys to the user's existing key backup (the SDK does it once the backup key is imported, like every client), and deleting it at logout. `clippy.toml` (`disallowed-methods`) blocks the known write APIs; add any new one you meet.
 2. **Never touch the user's E2EE setup.** No cross-signing bootstrap or reset, no creating or resetting key backup or recovery, no auto-accepting verification requests. These break encryption on the user's other devices.
 3. **Secrets stay in memory or `meta/credentials.json`.** Access tokens, store passphrases and recovery keys never reach logs, errors, stats or reports. Recovery keys are used during login and dropped. Mind SDK debug/trace output in `sdk_logs/sdk.log`.
 4. **Message content stays in the SDK encrypted store.** Stats and reports hold aggregates only: no message bodies, media URLs or per-message timestamps (stats_spec §2). Room names and DM partners' names may appear in reports.
@@ -56,11 +56,12 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 - `src/commands/<cmd>` — one module per command; grow a file into a folder when it needs submodules.
 - `src/commands/crawl/` — `discovery` (sliding sync), `decision` (skip/paginate per room), `pagination`, `stats_builder`.
 - `src/commands/render/` — one file per format; only `md` exists.
-- `src/sdk.rs` — `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
+- `src/sdk.rs` — `client_builder()` + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
 - `src/stats.rs` — `Stats` types mirroring the schema.
 
 ## Gotchas
 
+- The SDK marks the user online with every sync unless `sdk::stay_offline()` ran on the client first. One sliding sync with to-device/E2EE extensions per process: crawl discovery carries them, `sdk::encryption_sliding_sync()` serves login and verification.
 - The tracing subscriber initialises once per process: a multi-account command logs every account into the **first** account's `sdk_logs/sdk.log`; session separator lines tell them apart. `RUST_LOG` overrides levels.
 - Align terminal text by display width (`unicode-width`), never `.chars().count()`: room names carry emoji and CJK.
 - `my --help` text is hand-written in `HELP_MAIN`/`HELP_RENDER` in `src/main.rs`, separate from clap doc comments. Update both, and `docs/CLI.md`, when CLI behaviour changes.

@@ -143,7 +143,12 @@ async fn crawl_account(
         })
         .collect();
 
-    let joined_rooms = client.joined_rooms();
+    // Spaces hold no conversation: skip them like discovery does.
+    let joined_rooms: Vec<_> = client
+        .joined_rooms()
+        .into_iter()
+        .filter(|room| !room.is_space())
+        .collect();
 
     let rooms_to_crawl = select_rooms_to_crawl(
         &joined_rooms,
@@ -340,6 +345,20 @@ async fn crawl_single_room(
             "Warning: Failed to mark room {} as InProgress: {}",
             room_id, e
         );
+    }
+
+    // Pull this room's keys from the user's existing key backup so its history
+    // decrypts. Read-only; a no-op when no backup key was imported at login.
+    if room.encryption_state().is_encrypted() {
+        if let Err(e) = room
+            .client()
+            .encryption()
+            .backups()
+            .download_room_keys_for_room(room.room_id())
+            .await
+        {
+            tracing::warn!("Key backup download failed for {}: {:#}", room_id, e);
+        }
     }
 
     // Setup event cache and collect detailed stats (single pagination)
