@@ -110,10 +110,10 @@ all encrypted with the passphrase. Only the Rust side reads or writes the
 secrets; the JS side never sees tokens, passphrase or recovery key after the
 form submits. One account at a time.
 
-On each page load without a session, or with a session, `app.js` deletes every
-`matrix-year-*` database that does not belong to the current session: leftovers
-of a logout (the open databases cannot be deleted before the page reloads) or
-of a failed login.
+On each page load, once the session is restored (or there is none), `app.js`
+deletes every `matrix-year-*` database that does not belong to it: leftovers of
+a logout (open databases cannot be deleted before the page reloads) or of a
+failed login. A restore error deletes nothing.
 
 ## Golden rules in the browser
 
@@ -151,7 +151,8 @@ wasm-pack build web --target web --release --no-typescript   # writes web/pkg/
 python3 -m http.server --directory web 8080                  # any static server
 ```
 
-Open <http://localhost:8080>. Use `localhost` (a secure context: WebCrypto and
+Open <http://localhost:8080>. The release `my_web_bg.wasm` weighs about 25 MB
+(matrix-sdk with its crypto and stores); GitHub Pages serves it compressed. Use `localhost` (a secure context: WebCrypto and
 IndexedDB need one), not the machine's LAN address.
 
 Checks (CI runs the same in the Pages workflow):

@@ -62,6 +62,10 @@ my render --stats .my/accounts/<account>/stats-2026.json --output reports
 
 Full reference: [docs/CLI.md](docs/CLI.md).
 
+## 🌐 Web app
+
+The same login, crawl and report run in the browser, as a static site: see [docs/web.md](docs/web.md).
+
 ## 📐 Stable stats model
 
 - Spec: [docs/stats_spec.md](docs/stats_spec.md)
