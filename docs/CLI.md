@@ -20,17 +20,17 @@ my logout [--user-id <@alice:example.org>]
 - Stores credentials locally in `.my/accounts/<account>/meta/credentials.json` with restricted permissions (owner read/write only on Unix).
 - Persists session metadata to `.my/accounts/<account>/meta/session.json` and restores sessions automatically on subsequent runs.
 - If cross-signing is enabled and the new device is unverified, offers SAS emoji verification or guidance for recovery-key verification.
-- Supports multi-account: pass `--user-id` to target a specific account, otherwise an interactive prompt appears after showing existing accounts.
+- Supports multiple accounts: run `my login` again to add another.
 
 **Logout Behavior:**
-- `--user-id` is optional. If omitted, prompts to select from existing accounts.
+- `--user-id` is optional. If omitted, uses the only account or prompts to select from existing accounts.
 - Asks for user confirmation displaying the user ID(s) before proceeding.
 - Removes stored credentials and deletes local account data from `.my/accounts/<account>/`.
 
 **Examples:**
 ```bash
 my login --user-id @alice:example.org
-my logout @alice:example.org
+my logout --user-id @alice:example.org
 ```
 
 ### Window Command (Shorthand)
@@ -43,11 +43,11 @@ my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
 ```
 
 **Arguments:**
-- `<window>` — Temporal scope (e.g., `2025`, `2025-03`, `2025-W12`, `2025-03-15`, `life`).
+- `<window>` — Temporal scope (e.g., `2026`, `2026-03`, `2026-W12`, `2026-03-15`, `life`).
 
 **Options:**
 - `--user-id <@alice:example.org>` — (Optional) Target a specific account. If omitted, prompts for selection.
-- `--formats <list>` — Comma-separated list of formats (e.g., `md`, `md,html`). Defaults to all available formats.
+- `--formats <list>` — Comma-separated list of formats. Defaults to `md`, the only format implemented; unknown formats are skipped with a warning.
 - `--output <dir>` — Output directory for generated reports. Defaults to current directory.
 
 **Behavior:**
@@ -58,33 +58,33 @@ my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
 
 **Examples:**
 
-Crawl and render year 2025:
+Crawl and render year 2026:
 ```bash
-my 2025
+my 2026
 ```
 
 Crawl and render for specific account:
 ```bash
-my 2025 --user-id @alice:example.org
+my 2026 --user-id @alice:example.org
 ```
 
 Crawl, render, and specify output directory:
 ```bash
-my 2025 --output reports
-my 2025 --user-id @alice:example.org --output reports
+my 2026 --output reports
+my 2026 --user-id @alice:example.org --output reports
 ```
 
 Crawl and render specific formats:
 ```bash
-my 2025 --formats md
-my 2025 --formats md --output reports
+my 2026 --formats md
+my 2026 --formats md --output reports
 ```
 
 Other windows:
 ```bash
-my 2025-03        # Month
-my 2025-W12       # Week  
-my 2025-03-15     # Day
+my 2026-03        # Month
+my 2026-W12       # Week  
+my 2026-03-15     # Day
 my life           # Entire history
 ```
 
@@ -92,7 +92,7 @@ my life           # Entire history
 
 ### `status`
 
-Show the status of all logged-in Matrix accounts, including account IDs, homeserver, and session health. Useful for quickly checking which accounts are active and whether credentials are valid.
+Show local state for logged-in Matrix accounts: which credential files are present, cross-signing state, and crawl progress.
 
 **Usage:**
 ```bash
@@ -101,18 +101,15 @@ my status [--list] [--user-id <@alice:example.org>]
 
 **Options:**
 - `--list` — Show detailed room listing with crawl status for each room.
-- `--user-id <@alice:example.org>` — (Optional) Target a specific account. If omitted, prompts to select from existing accounts.
+- `--user-id <@alice:example.org>` — (Optional) Target a specific account. If omitted, uses the only account or prompts to select from existing accounts.
 
 **Behavior:**
 
-Without `--list`:
-- Lists all accounts found in the data directory.
-- For each account, displays:
-  - Matrix user ID
-  - Homeserver
-  - Whether credentials are present and valid
-  - Session health (restorable, needs login, etc.)
-- Exits with nonzero status if no accounts are found or if any account is in an error state.
+Without `--list`, for each selected account:
+- Account directory
+- Whether `meta/session.json` and `meta/credentials.json` exist, and whether the DB passphrase and access token are stored
+- Cross-signing status (restores the SDK client)
+- Number of crawled rooms and fully crawled rooms
 
 With `--list`:
 - Shows all rooms with their crawl metadata.
@@ -143,12 +140,12 @@ my crawl <window> [--user-id <@alice:example.org>]
 
 **Arguments:**
 - `<window>` — (Mandatory) Temporal scope for crawling. Accepts:
-  - `2025` — Calendar year (e.g., all of 2025)
-  - `2025-03` — Month (e.g., March 2025)
-  - `2025-W12` — ISO week (e.g., week 12 of 2025)
-  - `2025-03-15` — Specific day
+  - `2026` — Calendar year (e.g., all of 2026)
+  - `2026-03` — Month (e.g., March 2026)
+  - `2026-W12` — ISO week (e.g., week 12 of 2026)
+  - `2026-03-15` — Specific day
   - `life` — All messages from epoch onward (entire message history)
-- `--user-id <@alice:example.org>` — (Optional) Crawl a specific logged-in account. If omitted, prompts to select from existing accounts.
+- `--user-id <@alice:example.org>` — (Optional) Crawl a specific logged-in account. If omitted, uses the only account or prompts to select one or more.
 
 **Behavior:**
 - **Stage 1:** Discovers rooms via sliding sync (growing mode, batch size 50, 1 event per room to capture latest).
@@ -163,24 +160,24 @@ my crawl <window> [--user-id <@alice:example.org>]
 
 **Examples:**
 
-Crawl the current year:
+Crawl a year:
 ```bash
-my crawl 2025
+my crawl 2026
 ```
 
 Crawl a specific month:
 ```bash
-my crawl 2025-03
+my crawl 2026-03
 ```
 
 Crawl a specific week:
 ```bash
-my crawl 2025-W12
+my crawl 2026-W12
 ```
 
 Crawl a specific day:
 ```bash
-my crawl 2025-03-15
+my crawl 2026-03-15
 ```
 
 Crawl entire message history:
@@ -190,7 +187,7 @@ my crawl life
 
 Crawl a specific account (if multiple are logged in):
 ```bash
-my crawl 2025 --user-id @alice:example.org
+my crawl 2026 --user-id @alice:example.org
 ```
 
 
@@ -207,9 +204,11 @@ my reset [--user-id <@alice:example.org>]
 - `--user-id <@alice:example.org>` — (Optional) Reset a specific logged-in account. If omitted, prompts to select from existing accounts.
 
 
+If omitted and several accounts exist, prompts to select one or more.
+
 **Examples:**
 
-Reset all accounts:
+Reset (prompts if several accounts exist):
 ```bash
 my reset
 ```
@@ -230,17 +229,17 @@ my render --stats <path> [--formats <list>] [--output <dir>]
 
 **Options:**
 - `--stats <path>` — (Required) Path to JSON stats file. The stats file contains all necessary metadata (scope, window, account info).
-- `--formats <list>` — Comma-separated list of formats (e.g., `md`, `md,html`). Defaults to all available formats.
+- `--formats <list>` — Comma-separated list of formats. Defaults to `md`, the only format implemented; unknown formats are skipped with a warning.
 - `--output <dir>` — Output directory for generated reports. Defaults to current directory.
 
 **Behavior:**
 - Loads stats from the provided file path.
 - Generates reports in requested formats (currently only `md` is implemented).
 - Filenames are auto-generated based on scope from the stats file:
-  - Year: `my-year-2025.md`
-  - Month: `my-month-2025-03.md`
-  - Week: `my-week-2025-W12.md`
-  - Day: `my-day-2025-03-15.md`
+  - Year: `my-year-2026.md`
+  - Month: `my-month-2026-03.md`
+  - Week: `my-week-2026-W12.md`
+  - Day: `my-day-2026-03-15.md`
   - Life: `my-life.md`
 
 **Examples:**
@@ -262,17 +261,17 @@ my render --stats examples/stats/example-stats.json --formats md
 
 Render different windows:
 ```bash
-my render --stats examples/stats/example-stats-2025-03.json
-my render --stats examples/stats/example-stats-2025-W12.json
-my render --stats examples/stats/example-stats-2025-03-15.json
+my render --stats examples/stats/example-stats-2026-03.json
+my render --stats examples/stats/example-stats-2026-W12.json
+my render --stats examples/stats/example-stats-2026-03-15.json
 my render --stats examples/stats/example-stats-life.json
 ```
 
 **Sample outputs:**
-- [examples/output/my-year-2025.md](examples/output/my-year-2025.md)
-- [examples/output/my-month-2025-03.md](examples/output/my-month-2025-03.md)
-- [examples/output/my-week-2025-W12.md](examples/output/my-week-2025-W12.md)
-- [examples/output/my-day-2025-03-15.md](examples/output/my-day-2025-03-15.md)
+- [examples/output/my-year-2026.md](examples/output/my-year-2026.md)
+- [examples/output/my-month-2026-03.md](examples/output/my-month-2026-03.md)
+- [examples/output/my-week-2026-W12.md](examples/output/my-week-2026-W12.md)
+- [examples/output/my-day-2026-03-15.md](examples/output/my-day-2026-03-15.md)
 - [examples/output/my-life.md](examples/output/my-life.md)
 
 ---

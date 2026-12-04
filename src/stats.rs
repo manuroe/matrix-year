@@ -7,7 +7,7 @@ use std::path::Path;
 #[cfg(test)]
 use anyhow::{anyhow, bail};
 #[cfg(test)]
-use jsonschema::{Draft, JSONSchema};
+use jsonschema::{Draft, Validator};
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Stats {
@@ -223,21 +223,20 @@ impl Stats {
 
     #[cfg(test)]
     /// Validate stats JSON against the JSON schema
-    pub fn validate_with_schema(stats_json: &serde_json::Value, schema: &JSONSchema) -> Result<()> {
-        match schema.validate(stats_json) {
-            Ok(_) => Ok(()),
-            Err(errors) => {
-                let error_messages: Vec<String> = errors
-                    .map(|e| format!("  - {}: {}", e.instance_path, e))
-                    .collect();
-                bail!("Stats validation failed:\n{}", error_messages.join("\n"))
-            }
+    pub fn validate_with_schema(stats_json: &serde_json::Value, schema: &Validator) -> Result<()> {
+        let error_messages: Vec<String> = schema
+            .iter_errors(stats_json)
+            .map(|e| format!("  - {}: {}", e.instance_path(), e))
+            .collect();
+        if error_messages.is_empty() {
+            return Ok(());
         }
+        bail!("Stats validation failed:\n{}", error_messages.join("\n"))
     }
 
     #[cfg(test)]
     /// Load and compile the JSON schema
-    pub fn load_schema(schema_path: &Path) -> Result<JSONSchema> {
+    pub fn load_schema(schema_path: &Path) -> Result<Validator> {
         let schema_content = std::fs::read_to_string(schema_path)
             .with_context(|| format!("Failed to read schema file: {}", schema_path.display()))?;
 
@@ -249,9 +248,9 @@ impl Stats {
                 )
             })?;
 
-        JSONSchema::options()
+        jsonschema::options()
             .with_draft(Draft::Draft7)
-            .compile(&schema_json)
+            .build(&schema_json)
             .map_err(|e| anyhow!("Failed to compile JSON schema: {}", e))
     }
 
@@ -320,7 +319,7 @@ mod tests {
         let stats = result.unwrap();
         assert_eq!(stats.schema_version, 1);
         assert_eq!(stats.scope.kind, ScopeKind::Year);
-        assert_eq!(stats.scope.key, "2025");
+        assert_eq!(stats.scope.key, "2026");
     }
 
     #[test]

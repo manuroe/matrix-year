@@ -143,7 +143,7 @@ pub async fn list_rooms(account_id: &str) -> Result<()> {
                 status_symbol,
                 truncated_name,
                 metadata.total_events_fetched,
-                &oldest_short,
+                oldest_short,
                 user_events_str,
                 creation_marker
             );

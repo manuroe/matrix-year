@@ -29,7 +29,10 @@ pub async fn setup_event_cache(
     Arc<matrix_sdk::event_cache::EventCacheDropHandles>,
 )> {
     let (room_event_cache, drop_handles) = room
+        .client()
         .event_cache()
+        .context("Event cache is disabled")?
+        .room(room.room_id())
         .await
         .context("Failed to get event cache")?;
 

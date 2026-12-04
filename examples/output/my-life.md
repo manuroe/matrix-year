@@ -53,22 +53,22 @@ You made people smile with **8,120** reactions on your messages!
 
 ### 📈 Activity
 #### 🚀 Peaks
-- 🗓️ **Peak year:** 2022 (5,200 messages)
-- 📆 **Peak month:** October 2022 (2,560 messages)
-- 📅 **Peak week:** 2022-W42 (680 messages)
-- 📍 **Peak day:** 2022-10-18 (156 messages)
-- 🕐 **Peak hour:** 21:00 on 2022-10-18 (72 messages)
+- 🗓️ **Peak year:** 2023 (5,200 messages)
+- 📆 **Peak month:** October 2023 (2,560 messages)
+- 📅 **Peak week:** 2023-W42 (680 messages)
+- 📍 **Peak day:** 2023-10-18 (156 messages)
+- 🕐 **Peak hour:** 21:00 on 2023-10-18 (72 messages)
 
 #### 📆 By year
 | Year | Messages |
 | ---- | -------- |
-| 2019 | 1,200 |
-| 2020 | 3,200 |
-| 2021 | 4,100 |
-| 2022 | 5,200 |
-| 2023 | 4,800 |
-| 2024 | 4,600 |
-| 2025 | 3,732 |
+| 2020 | 1,200 |
+| 2021 | 3,200 |
+| 2022 | 4,100 |
+| 2023 | 5,200 |
+| 2024 | 4,800 |
+| 2025 | 4,600 |
+| 2026 | 3,732 |
 
 #### 📆 By month
 | Jan | Feb | Mar | Apr | May | Jun |

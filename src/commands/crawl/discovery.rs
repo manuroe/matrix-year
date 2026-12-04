@@ -155,11 +155,12 @@ pub async fn fetch_room_list_via_sliding_sync(
     let mut room_list = Vec::new();
 
     eprintln!("🔍 Extracting room list...");
+    let event_cache = client.event_cache().context("Event cache is disabled")?;
     for room in client.joined_rooms() {
         let room_id = room.room_id().to_string();
-        let last_event = match room.event_cache().await {
+        let last_event = match event_cache.room(room.room_id()).await {
             Ok((cache, _)) => cache
-                .rfind_map_event_in_memory_by(|event, _prev| {
+                .rfind_map_event_in_memory_by(|event| {
                     let event_id = event.event_id()?;
                     let ts: i64 = event.timestamp()?.get().into();
                     Some((event_id.to_string(), ts))
