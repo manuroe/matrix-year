@@ -91,6 +91,17 @@ Live login/E2EE integration test (needs a real account in `.env`, from `.env.tem
 - Append a section to [docs/PROMPTS.md](docs/PROMPTS.md): PR title as heading, the session's user prompts in order. Show it to the user and wait for their go-ahead before opening the PR.
 - Review comments: one commit per comment, then reply on the thread with the fixing SHA.
 
+## Not implemented yet
+
+Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
+
+- Renderers `html`, `gif`, `json` (only `md` exists); renderer themes and minimal/`full` modes (stats_spec refers to `full` mode).
+- `fun` stats section (`stats_builder` emits `fun: None`).
+- Stats cache in SQLite (`stats.sqlite`) instead of recomputing on every crawl.
+- `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).
+- `my crawl --until <date>`.
+- Per-account `renders/` dir and `global/version.json` from the original data layout.
+
 ## Non-goals
 
 Not a Matrix client. No cross-user ranking or comparison. No real-time analytics.
