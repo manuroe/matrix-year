@@ -88,13 +88,22 @@ You made people smile with **1,120** reactions on your messages!
 | 250 | 240 | 290 | 310 | 320 | 340 | 280 | 245 | 420 | 612 | 580 | 199 |
 
 ### 🎪 Fun Facts
-- 📝 **Longest message chars:** 1,024
+- 🔥 **Longest streak:** 15 days
+- 🏝️ **Longest break:** 9 days
 - 📅 **Favorite weekday:** Thursday
-- 🕐 **Peak hour:** 21
-- 🔥 **Longest streak days:** 15
-- 😊 You react on every 4 sent messages
-- ✏️ **Edits per message:** 8.0%
-- ⏱️ **Crawl duration seconds:** 2 min 22 sec
-- 👀 **Lurking rooms:** 15
-- 🔐 **Encrypted messages:** 68.0%
+- 🛋️ **Weekend messages:** 18%
+- 🦉 **Night owl (00:00–05:59):** 4%
+- 📝 **Longest message:** 1,024 characters
+- 📏 **Average message:** 58 characters
+- ↩️ **Replies:** 812 sent
+- 🧵 **Thread messages:** 140 sent
+- ✏️ **Edits:** 386 made
+- 🖼️ **Images:** 64 sent
+- 🎬 **Videos:** 5 sent
+- 🎙️ **Audio:** 12 sent
+- 📎 **Files:** 20 sent
+- 😊 **Reactions given:** 430 sent
+- 💖 **Favorite reaction:** 👍
+- 👀 **Rooms you only read:** 15
+- 🔐 **Encrypted messages:** 68%
 

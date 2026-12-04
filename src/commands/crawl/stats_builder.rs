@@ -5,7 +5,7 @@
 use anyhow::Result;
 use std::collections::HashMap;
 
-use super::types::DetailedPaginationStats;
+use super::types::{DetailedPaginationStats, FunCounters};
 use super::RoomType;
 use crate::stats::*;
 use crate::window::WindowScope;
@@ -222,6 +222,8 @@ pub fn build_stats(
     let mut room_types = RoomTypeMetrics::new();
     let mut created_rooms = CreatedRoomMetrics::new();
     let mut coverage = CoverageBounds::new();
+    let mut fun_counters = FunCounters::default();
+    let mut lurking_rooms = 0;
 
     // Track room-level metrics for ranking
     let mut room_message_counts: Vec<(String, Option<String>, RoomType, i32)> = Vec::new();
@@ -232,8 +234,14 @@ pub fn build_stats(
         let room_stats = &room_input.stats;
         let user_messages = room_stats.user_events as i32;
 
+        // Reactions and edits count even in rooms without messages from the user
+        fun_counters.add(&room_stats.fun);
+
         // Skip rooms where user sent no messages (for active rooms count)
         if user_messages == 0 {
+            if room_stats.other_messages > 0 {
+                lurking_rooms += 1;
+            }
             continue;
         }
 
@@ -293,12 +301,20 @@ pub fn build_stats(
     let (coverage_from, coverage_to, days_active) =
         compute_coverage_bounds(&coverage, window_scope)?;
 
+    let fun = build_fun_section(
+        &fun_counters,
+        lurking_rooms,
+        &temporal,
+        &coverage.active_dates,
+        messages_sent,
+    );
+
     // Build activity section early to consume temporal struct
     let activity = build_activity_section(temporal, messages_sent)?;
 
     // Build Stats struct
     let stats = Stats {
-        schema_version: 1,
+        schema_version: 2,
         scope: Scope {
             kind: window_scope.scope_type,
             key: window_scope.key.clone(),
@@ -340,7 +356,7 @@ pub fn build_stats(
         rooms: build_rooms_section(top_rooms, &room_types, active_rooms_count)?,
         reactions: build_reactions_section(top_emojis, top_messages, total_reactions)?,
         created_rooms: build_created_rooms_section(&created_rooms)?,
-        fun: None, // TODO: Implement fun stats later
+        fun,
     };
 
     Ok(stats)
@@ -391,6 +407,99 @@ fn build_activity_section(
             None
         },
     }))
+}
+
+/// Builds the Fun section of stats (private). None when there is nothing to tell.
+fn build_fun_section(
+    counters: &FunCounters,
+    lurking_rooms: i32,
+    temporal: &TemporalAggregates,
+    active_dates: &HashMap<String, bool>,
+    messages_sent: i32,
+) -> Option<Fun> {
+    let count = |n: usize| (n > 0).then_some(n as i32);
+    let share = |n: i32| {
+        (messages_sent > 0).then(|| (n as f64 / messages_sent as f64 * 100.0).round() / 100.0)
+    };
+    let weekday = |d: i32| {
+        temporal
+            .by_weekday
+            .get(&d.to_string())
+            .copied()
+            .unwrap_or(0)
+    };
+    let night: i32 = (0..6)
+        .filter_map(|h| temporal.by_hour.get(&format!("{h:02}")))
+        .sum();
+    let (longest_streak_days, longest_break_days) = streak_and_break(active_dates);
+
+    let fun = Fun {
+        longest_streak_days,
+        longest_break_days,
+        favorite_weekday: favorite_weekday(&weekday),
+        weekend_share: share(weekday(6) + weekday(7)),
+        night_owl_share: share(night),
+        longest_message_chars: count(counters.longest_message_chars),
+        average_message_chars: (counters.text_messages > 0)
+            .then(|| (counters.text_chars as f64 / counters.text_messages as f64).round() as i32),
+        replies_sent: count(counters.replies),
+        thread_messages: count(counters.thread_messages),
+        edits: count(counters.edits),
+        images_sent: count(counters.images),
+        videos_sent: count(counters.videos),
+        audio_sent: count(counters.audio),
+        files_sent: count(counters.files),
+        reactions_given: Some(counters.reactions_given.values().sum()).filter(|&n| n > 0),
+        // Most used; ties go to the smallest emoji so the output is deterministic
+        favorite_reaction: counters
+            .reactions_given
+            .iter()
+            .max_by(|a, b| a.1.cmp(b.1).then_with(|| b.0.cmp(a.0)))
+            .map(|(emoji, _)| emoji.clone()),
+        lurking_rooms: (lurking_rooms > 0).then_some(lurking_rooms),
+        encrypted_share: share(counters.encrypted_messages as i32),
+    };
+    (fun != Fun::default()).then_some(fun)
+}
+
+/// Weekday with the most messages; ties go to the earliest in the week.
+fn favorite_weekday(count: &impl Fn(i32) -> i32) -> Option<String> {
+    const NAMES: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    (1..=7)
+        .filter(|&d| count(d) > 0)
+        .max_by_key(|&d| (count(d), std::cmp::Reverse(d)))
+        .map(|d| NAMES[d as usize - 1].to_string())
+}
+
+/// Longest run of consecutive active days, and longest gap between two active days.
+fn streak_and_break(active_dates: &HashMap<String, bool>) -> (Option<i32>, Option<i32>) {
+    let mut dates: Vec<chrono::NaiveDate> = active_dates
+        .keys()
+        .filter_map(|d| chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").ok())
+        .collect();
+    dates.sort();
+
+    let (mut streak, mut longest_streak, mut longest_break) = (0, 0, 0);
+    for (i, date) in dates.iter().enumerate() {
+        let gap = i
+            .checked_sub(1)
+            .map_or(1, |prev| (*date - dates[prev]).num_days() as i32);
+        streak = if gap == 1 { streak + 1 } else { 1 };
+        longest_streak = longest_streak.max(streak);
+        longest_break = longest_break.max(gap - 1);
+    }
+    (
+        (longest_streak > 0).then_some(longest_streak),
+        (longest_break > 0).then_some(longest_break),
+    )
 }
 
 /// Builds the Rooms section of stats (private).
@@ -702,6 +811,7 @@ mod tests {
             reactions_by_message: HashMap::new(),
             room_created_by_user: false,
             active_dates,
+            ..Default::default()
         }
     }
 
@@ -900,6 +1010,81 @@ mod tests {
         assert_eq!(stats.summary.active_rooms, 0);
         assert!(stats.activity.is_none());
         assert!(stats.rooms.is_none());
+    }
+
+    #[test]
+    fn test_streak_and_break() {
+        let dates = |days: &[&str]| days.iter().map(|d| (d.to_string(), true)).collect();
+        assert_eq!(streak_and_break(&HashMap::new()), (None, None));
+        assert_eq!(streak_and_break(&dates(&["2025-03-01"])), (Some(1), None));
+        assert_eq!(
+            streak_and_break(&dates(&[
+                "2025-02-27",
+                "2025-02-28",
+                "2025-03-01", // across month end
+                "2025-03-05",
+                "2025-03-06",
+            ])),
+            (Some(3), Some(3))
+        );
+    }
+
+    #[test]
+    fn test_build_stats_fun() {
+        let mut active = create_test_room_stats();
+        active.fun.longest_message_chars = 40;
+        active.fun.text_messages = 4;
+        active.fun.text_chars = 90;
+        active.fun.encrypted_messages = 5;
+        active.fun.reactions_given.insert("👍".to_string(), 2);
+        active.by_hour.insert("03".to_string(), 1);
+
+        // Reactions count even where the user never wrote
+        let mut lurking = DetailedPaginationStats {
+            other_messages: 12,
+            ..Default::default()
+        };
+        lurking.fun.reactions_given.insert("🎉".to_string(), 2);
+        lurking.fun.edits = 1;
+
+        let rooms = [("!a:example.org", active), ("!b:example.org", lurking)]
+            .into_iter()
+            .map(|(id, stats)| RoomStatsInput {
+                room_id: id.to_string(),
+                room_name: None,
+                room_type: RoomType::Private,
+                stats,
+            })
+            .collect();
+        let stats = build_stats(
+            rooms,
+            "@user:example.org",
+            None,
+            None,
+            &create_test_window_scope(),
+            2,
+        )
+        .unwrap();
+
+        let fun = stats.fun.unwrap();
+        assert_eq!(stats.summary.messages_sent, 10);
+        assert_eq!(fun.longest_streak_days, Some(1));
+        assert_eq!(fun.longest_break_days, Some(35));
+        assert_eq!(fun.favorite_weekday.as_deref(), Some("Tuesday"));
+        assert_eq!(fun.weekend_share, Some(0.0));
+        assert_eq!(fun.night_owl_share, Some(0.1));
+        assert_eq!(fun.longest_message_chars, Some(40));
+        assert_eq!(fun.average_message_chars, Some(23), "22.5 rounds up");
+        assert_eq!(fun.edits, Some(1));
+        assert_eq!(fun.reactions_given, Some(4));
+        assert_eq!(
+            fun.favorite_reaction.as_deref(),
+            Some("🎉"),
+            "tie: smallest"
+        );
+        assert_eq!(fun.lurking_rooms, Some(1));
+        assert_eq!(fun.encrypted_share, Some(0.5));
+        assert_eq!(fun.images_sent, None, "zero counts are omitted");
     }
 
     #[test]

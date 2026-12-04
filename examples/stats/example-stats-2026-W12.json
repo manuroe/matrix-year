@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "scope": { "type": "week", "key": "2026-W12" },
   "generated_at": "2026-03-25",
   "account": {
@@ -71,14 +71,22 @@
     "total": 0
   },
   "fun": {
-    "longest_message_chars": 520,
-    "favorite_weekday": "Thursday",
-    "peak_hour": "20",
     "longest_streak_days": 6,
-    "reactions_per_message": 0.18,
-    "edits_per_message": 0.05,
-    "crawl_duration_seconds": 8,
+    "longest_break_days": 1,
+    "favorite_weekday": "Thursday",
+    "weekend_share": 0.12,
+    "night_owl_share": 0.02,
+    "longest_message_chars": 520,
+    "average_message_chars": 47,
+    "replies_sent": 31,
+    "thread_messages": 12,
+    "edits": 9,
+    "images_sent": 5,
+    "audio_sent": 1,
+    "files_sent": 2,
+    "reactions_given": 44,
+    "favorite_reaction": "👍",
     "lurking_rooms": 23,
-    "sent_encrypted_messages_ratio": 0.72
+    "encrypted_share": 0.72
   }
 }

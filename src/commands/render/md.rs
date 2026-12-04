@@ -476,96 +476,57 @@ fn render_created_rooms(output: &mut String, created_rooms: &CreatedRooms, scope
 }
 
 fn render_fun(output: &mut String, fun: &Fun) {
-    if fun.fields.is_empty() {
+    let count = |n: Option<i32>, what: &str| n.map(|n| format!("{} {what}", format_number(n)));
+    let percent = |f: Option<f64>| f.map(|f| format!("{:.0}%", f * 100.0));
+    let days = |n: Option<i32>| {
+        n.map(|n| format!("{} day{}", format_number(n), if n == 1 { "" } else { "s" }))
+    };
+    let lines = [
+        ("🔥", "Longest streak", days(fun.longest_streak_days)),
+        ("🏝️", "Longest break", days(fun.longest_break_days)),
+        ("📅", "Favorite weekday", fun.favorite_weekday.clone()),
+        ("🛋️", "Weekend messages", percent(fun.weekend_share)),
+        (
+            "🦉",
+            "Night owl (00:00–05:59)",
+            percent(fun.night_owl_share),
+        ),
+        (
+            "📝",
+            "Longest message",
+            count(fun.longest_message_chars, "characters"),
+        ),
+        (
+            "📏",
+            "Average message",
+            count(fun.average_message_chars, "characters"),
+        ),
+        ("↩️", "Replies", count(fun.replies_sent, "sent")),
+        ("🧵", "Thread messages", count(fun.thread_messages, "sent")),
+        ("✏️", "Edits", count(fun.edits, "made")),
+        ("🖼️", "Images", count(fun.images_sent, "sent")),
+        ("🎬", "Videos", count(fun.videos_sent, "sent")),
+        ("🎙️", "Audio", count(fun.audio_sent, "sent")),
+        ("📎", "Files", count(fun.files_sent, "sent")),
+        ("😊", "Reactions given", count(fun.reactions_given, "sent")),
+        ("💖", "Favorite reaction", fun.favorite_reaction.clone()),
+        (
+            "👀",
+            "Rooms you only read",
+            fun.lurking_rooms.map(format_number),
+        ),
+        ("🔐", "Encrypted messages", percent(fun.encrypted_share)),
+    ];
+    let lines: Vec<_> = lines
+        .into_iter()
+        .filter_map(|(emoji, label, value)| value.map(|v| format!("- {emoji} **{label}:** {v}\n")))
+        .collect();
+    if lines.is_empty() {
         return;
     }
 
     output.push_str("### 🎪 Fun Facts\n");
-
-    // Render each field with human-friendly formatting using insertion order from IndexMap
-    for (key, value) in &fun.fields {
-        let formatted_key = key.replace('_', " ");
-        let formatted_key = uppercase_first_char(&formatted_key);
-        let display_key = if key == "sent_encrypted_messages_ratio" {
-            "Encrypted messages".to_string()
-        } else {
-            formatted_key.clone()
-        };
-
-        let formatted_value = match value {
-            serde_json::Value::Number(n) => {
-                if let Some(i) = n.as_i64() {
-                    // Special handling for crawl duration
-                    if key == "crawl_duration_seconds" {
-                        let seconds = i;
-                        if seconds < 60 {
-                            format!("{} seconds", seconds)
-                        } else if seconds < 3600 {
-                            let mins = seconds / 60;
-                            let secs = seconds % 60;
-                            if secs > 0 {
-                                format!("{} min {} sec", mins, secs)
-                            } else {
-                                format!("{} min", mins)
-                            }
-                        } else {
-                            let hours = seconds / 3600;
-                            let mins = (seconds % 3600) / 60;
-                            if mins > 0 {
-                                format!("{} hr {} min", hours, mins)
-                            } else {
-                                format!("{} hr", hours)
-                            }
-                        }
-                    } else {
-                        format_number(i as i32)
-                    }
-                } else if let Some(f) = n.as_f64() {
-                    // Special handling for reactions_per_message
-                    if key == "reactions_per_message" {
-                        if f > 0.0 {
-                            let messages_per_reaction = 1.0 / f;
-                            format!("every {:.0} sent messages", messages_per_reaction)
-                        } else {
-                            "never".to_string()
-                        }
-                    } else if key.ends_with("_per_message") || key.ends_with("_ratio") {
-                        format!("{:.1}%", f * 100.0)
-                    } else {
-                        format!("{:.2}", f)
-                    }
-                } else {
-                    n.to_string()
-                }
-            }
-            serde_json::Value::String(s) => s.clone(),
-            _ => value.to_string(),
-        };
-
-        // Add emoji based on field type
-        let emoji = match key.as_str() {
-            "longest_message_chars" => "📝",
-            "favorite_weekday" => "📅",
-            "peak_hour" => "🕐",
-            "longest_streak_days" => "🔥",
-            "reactions_per_message" => "😊",
-            "edits_per_message" => "✏️",
-            "crawl_duration_seconds" => "⏱️",
-            "lurking_rooms" => "👀",
-            "sent_encrypted_messages_ratio" => "🔐",
-            _ => "✨",
-        };
-
-        // Special formatting for reactions_per_message
-        let formatted_line = if key == "reactions_per_message" {
-            format!("- {} You react on {}\n", emoji, formatted_value)
-        } else {
-            format!("- {} **{}:** {}\n", emoji, display_key, formatted_value)
-        };
-
-        output.push_str(&formatted_line);
-    }
-
+    output.extend(lines);
     output.push('\n');
 }
 
@@ -620,11 +581,25 @@ fn format_number(n: i32) -> String {
     formatted
 }
 
-/// Uppercase the first character of a string
-fn uppercase_first_char(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        None => String::new(),
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_fun_skips_missing_fields() {
+        let mut output = String::new();
+        render_fun(&mut output, &Fun::default());
+        assert_eq!(output, "");
+
+        let fun = Fun {
+            longest_streak_days: Some(1),
+            weekend_share: Some(0.25),
+            ..Default::default()
+        };
+        render_fun(&mut output, &fun);
+        assert_eq!(
+            output,
+            "### 🎪 Fun Facts\n- 🔥 **Longest streak:** 1 day\n- 🛋️ **Weekend messages:** 25%\n\n"
+        );
     }
 }

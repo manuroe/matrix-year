@@ -66,4 +66,48 @@ pub struct DetailedPaginationStats {
 
     // Track unique dates for days_active calculation
     pub active_dates: HashMap<String, bool>, // YYYY-MM-DD -> true
+
+    /// Messages from other users in the window (detects lurking rooms).
+    pub other_messages: usize,
+
+    pub fun: FunCounters,
+}
+
+/// Counters behind the `fun` stats section, summed across rooms.
+#[derive(Default, Debug, PartialEq)]
+pub struct FunCounters {
+    /// User messages sent encrypted (decrypted or not).
+    pub encrypted_messages: usize,
+    /// Decrypted text, notice and emote messages, and their total length in chars.
+    pub text_messages: usize,
+    pub text_chars: usize,
+    pub longest_message_chars: usize,
+    pub replies: usize,
+    pub thread_messages: usize,
+    pub edits: usize,
+    pub images: usize,
+    pub videos: usize,
+    pub audio: usize,
+    pub files: usize,
+    /// Reactions the user sent, by emoji.
+    pub reactions_given: HashMap<String, i32>,
+}
+
+impl FunCounters {
+    pub fn add(&mut self, other: &FunCounters) {
+        self.encrypted_messages += other.encrypted_messages;
+        self.text_messages += other.text_messages;
+        self.text_chars += other.text_chars;
+        self.longest_message_chars = self.longest_message_chars.max(other.longest_message_chars);
+        self.replies += other.replies;
+        self.thread_messages += other.thread_messages;
+        self.edits += other.edits;
+        self.images += other.images;
+        self.videos += other.videos;
+        self.audio += other.audio;
+        self.files += other.files;
+        for (emoji, count) in &other.reactions_given {
+            *self.reactions_given.entry(emoji.clone()).or_insert(0) += count;
+        }
+    }
 }

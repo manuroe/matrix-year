@@ -8,7 +8,7 @@ use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::types::{DetailedPaginationStats, RoomCrawlStats};
+use super::types::{DetailedPaginationStats, FunCounters, RoomCrawlStats};
 
 /// Batch size for event pagination (events per fetch).
 /// Determined by Matrix SDK and server limits.
@@ -102,6 +102,8 @@ where
         reactions_by_message: HashMap::new(),
         room_created_by_user: false,
         active_dates: HashMap::new(),
+        other_messages: 0,
+        fun: FunCounters::default(),
     };
 
     let mut processor = EventProcessor {
@@ -243,25 +245,24 @@ impl EventProcessor<'_> {
                 // A message is an original `m.room.message`, or an undecryptable
                 // event that is neither an edit nor a reaction (their relation
                 // stays in clear text).
-                let is_message = match &msg_event {
-                    AnySyncMessageLikeEvent::RoomMessage(m) => !m.as_original().is_some_and(|o| {
-                        matches!(
-                            o.content.relates_to,
-                            Some(message::Relation::Replacement(_))
-                        )
-                    }),
-                    AnySyncMessageLikeEvent::RoomEncrypted(e) => {
-                        !e.as_original().is_some_and(|o| {
+                let (is_message, is_edit) = match &msg_event {
+                    AnySyncMessageLikeEvent::RoomMessage(m) => {
+                        let edit = m.as_original().is_some_and(|o| {
                             matches!(
                                 o.content.relates_to,
-                                Some(
-                                    encrypted::Relation::Replacement(_)
-                                        | encrypted::Relation::Annotation(_)
-                                )
+                                Some(message::Relation::Replacement(_))
                             )
-                        })
+                        });
+                        (!edit, edit)
                     }
-                    _ => false,
+                    AnySyncMessageLikeEvent::RoomEncrypted(e) => {
+                        match e.as_original().map(|o| &o.content.relates_to) {
+                            Some(Some(encrypted::Relation::Replacement(_))) => (false, true),
+                            Some(Some(encrypted::Relation::Annotation(_))) => (false, false),
+                            _ => (true, false),
+                        }
+                    }
+                    _ => (false, false),
                 };
 
                 if is_message && is_user_event {
@@ -290,15 +291,37 @@ impl EventProcessor<'_> {
                         .or_insert(0) += 1;
                     stats.active_dates.insert(day, true);
 
+                    if event.encryption_info().is_some()
+                        || matches!(msg_event, AnySyncMessageLikeEvent::RoomEncrypted(_))
+                    {
+                        stats.fun.encrypted_messages += 1;
+                    }
+                    if let AnySyncMessageLikeEvent::RoomMessage(m) = &msg_event {
+                        if let Some(original) = m.as_original() {
+                            count_message_content(&mut stats.fun, &original.content);
+                        }
+                    }
+
                     // Store user's message ID for reaction matching
                     if let Some(event_id) = event_id_str {
                         stats
                             .user_message_ids
                             .insert(event_id, self.room_id.to_owned());
                     }
+                } else if is_message {
+                    stats.other_messages += 1;
+                } else if is_edit && is_user_event {
+                    stats.fun.edits += 1;
                 } else if let AnySyncMessageLikeEvent::Reaction(r) = msg_event {
                     if let Some(original) = r.as_original() {
                         let relates_to = &original.content.relates_to;
+                        if is_user_event {
+                            *stats
+                                .fun
+                                .reactions_given
+                                .entry(relates_to.key.clone())
+                                .or_insert(0) += 1;
+                        }
                         self.pending_reactions
                             .push((relates_to.event_id.to_string(), relates_to.key.clone()));
                     }
@@ -327,6 +350,35 @@ impl EventProcessor<'_> {
                 *stats.reactions_by_message.entry(target_id).or_insert(0) += 1;
             }
         }
+    }
+}
+
+/// Counts the kind, length and relation of one of the user's decrypted messages.
+fn count_message_content(
+    fun: &mut FunCounters,
+    content: &matrix_sdk::ruma::events::room::message::RoomMessageEventContent,
+) {
+    use matrix_sdk::ruma::events::room::message::{
+        sanitize::remove_plain_reply_fallback, MessageType, Relation,
+    };
+
+    match &content.msgtype {
+        MessageType::Text(_) | MessageType::Notice(_) | MessageType::Emote(_) => {
+            let chars = remove_plain_reply_fallback(content.body()).chars().count();
+            fun.text_messages += 1;
+            fun.text_chars += chars;
+            fun.longest_message_chars = fun.longest_message_chars.max(chars);
+        }
+        MessageType::Image(_) => fun.images += 1,
+        MessageType::Video(_) => fun.videos += 1,
+        MessageType::Audio(_) => fun.audio += 1,
+        MessageType::File(_) => fun.files += 1,
+        _ => {}
+    }
+    match content.relates_to {
+        Some(Relation::Reply { .. }) => fun.replies += 1,
+        Some(Relation::Thread(_)) => fun.thread_messages += 1,
+        _ => {}
     }
 }
 
@@ -436,5 +488,84 @@ mod tests {
         assert_eq!(stats.user_events, 2, "only $m1 and $utd are messages");
         assert_eq!(stats.reactions_by_emoji.get("👍"), Some(&1));
         assert_eq!(stats.reactions_by_message.get("$m1"), Some(&1));
+        assert_eq!(stats.other_messages, 1);
+        assert_eq!(stats.fun.edits, 2, "clear and encrypted edits");
+        assert_eq!(stats.fun.encrypted_messages, 1);
+        assert!(stats.fun.reactions_given.is_empty(), "👍 is Bob's");
+    }
+
+    #[test]
+    fn counts_fun_details_of_the_users_messages() {
+        let events = [
+            event(
+                "$reply",
+                ME,
+                5000,
+                "m.room.message",
+                json!({
+                    "msgtype": "m.text",
+                    "body": "> <@bob:example.org> hi\n\nhello 👋",
+                    "m.relates_to": { "m.in_reply_to": { "event_id": "$bob" } },
+                }),
+            ),
+            event(
+                "$thread",
+                ME,
+                4000,
+                "m.room.message",
+                json!({
+                    "msgtype": "m.emote",
+                    "body": "waves",
+                    "m.relates_to": { "rel_type": "m.thread", "event_id": "$bob", "is_falling_back": true },
+                }),
+            ),
+            event(
+                "$img",
+                ME,
+                3000,
+                "m.room.message",
+                json!({ "msgtype": "m.image", "body": "cat.png", "url": "mxc://example.org/cat" }),
+            ),
+            event(
+                "$react",
+                ME,
+                2000,
+                "m.reaction",
+                json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": "$bob", "key": "🎉" } }),
+            ),
+            event(
+                "$bob",
+                "@bob:example.org",
+                1000,
+                "m.room.message",
+                json!({ "msgtype": "m.text", "body": "hi" }),
+            ),
+        ];
+
+        let mut stats = DetailedPaginationStats::default();
+        let mut processor = EventProcessor {
+            room_id: "!room:example.org",
+            user_id: ME,
+            window_start_ts: None,
+            window_end_ts: i64::MAX,
+            processed_event_ids: HashSet::new(),
+            progress_events: 0,
+            pending_reactions: Vec::new(),
+        };
+        for e in &events {
+            processor.process(&mut stats, e);
+        }
+
+        let fun = &stats.fun;
+        assert_eq!(stats.user_events, 3);
+        assert_eq!(fun.text_messages, 2);
+        assert_eq!(fun.longest_message_chars, 7, "reply fallback stripped");
+        assert_eq!(fun.text_chars, 12);
+        assert_eq!(fun.replies, 1);
+        assert_eq!(fun.thread_messages, 1);
+        assert_eq!(fun.images, 1);
+        assert_eq!(fun.encrypted_messages, 0);
+        assert_eq!(fun.reactions_given.get("🎉"), Some(&1));
+        assert_eq!(stats.other_messages, 1);
     }
 }

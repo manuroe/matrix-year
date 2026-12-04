@@ -2711,7 +2711,6 @@ dependencies = [
  "chrono",
  "clap",
  "futures-util",
- "indexmap",
  "indicatif",
  "inquire",
  "is-terminal",

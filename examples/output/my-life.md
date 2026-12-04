@@ -94,12 +94,22 @@ You made people smile with **8,120** reactions on your messages!
 | 1,820 | 0 | 0 | 0 | 0 | 0 | 2,400 | 2,580 | 2,760 | 2,880 | 2,100 | 0 |
 
 ### 🎪 Fun Facts
-- 📝 **Longest message chars:** 2,800
-- 📅 **Favorite weekday:** Thu
-- 🕐 **Peak hour:** 21
-- 🔥 **Longest streak days:** 48
-- 😊 You react on every 3 sent messages
-- ✏️ **Edits per message:** 5.0%
-- 👀 **Lurking rooms:** 22
-- 🔐 **Encrypted messages:** 74.0%
+- 🔥 **Longest streak:** 48 days
+- 🏝️ **Longest break:** 23 days
+- 📅 **Favorite weekday:** Thursday
+- 🛋️ **Weekend messages:** 16%
+- 🦉 **Night owl (00:00–05:59):** 5%
+- 📝 **Longest message:** 2,800 characters
+- 📏 **Average message:** 56 characters
+- ↩️ **Replies:** 4,210 sent
+- 🧵 **Thread messages:** 1,630 sent
+- ✏️ **Edits:** 1,240 made
+- 🖼️ **Images:** 702 sent
+- 🎬 **Videos:** 58 sent
+- 🎙️ **Audio:** 96 sent
+- 📎 **Files:** 231 sent
+- 😊 **Reactions given:** 5,120 sent
+- 💖 **Favorite reaction:** ❤️
+- 👀 **Rooms you only read:** 22
+- 🔐 **Encrypted messages:** 74%
 
