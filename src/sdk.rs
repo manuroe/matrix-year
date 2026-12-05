@@ -4,11 +4,13 @@
 /// - Restoring a Matrix SDK Client for a given account
 /// - Synchronizing encryption state via minimal sliding sync
 use anyhow::{Context, Result};
+use matrix_sdk::encryption::verification::{Emoji, VerificationRequest};
 use matrix_sdk::encryption::{BackupDownloadStrategy, EncryptionSettings};
 use matrix_sdk::sliding_sync::SlidingSync;
 use matrix_sdk::{Client, ClientBuilder};
 #[cfg(not(target_family = "wasm"))]
 use std::fs;
+use std::future::Future;
 #[cfg(not(target_family = "wasm"))]
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -215,4 +217,122 @@ pub async fn sync_encryption_state(client: &Client) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// How long to wait for the other device during emoji verification.
+const SAS_TIMEOUT: Duration = Duration::from_secs(300);
+
+/// Runs emoji (SAS) verification for an outgoing request, in the CLI and the
+/// web app.
+///
+/// `compare` gets the 7 emojis and returns whether the user says they match.
+/// `cancel` resolves when the user gives up. The other device's answers arrive
+/// as to-device messages, so an encryption sync runs in the background for the
+/// whole flow. Returns `Ok(true)` only once the SDK reports the verification
+/// done, `Ok(false)` when the emojis don't match or the user cancelled.
+pub async fn verify_with_sas<F, Fut>(
+    client: &Client,
+    request: VerificationRequest,
+    compare: F,
+    cancel: impl Future<Output = ()>,
+) -> Result<bool>
+where
+    F: FnOnce([Emoji; 7]) -> Fut,
+    Fut: Future<Output = Result<bool>>,
+{
+    use futures_util::future::{select, Either};
+    use futures_util::StreamExt;
+
+    let sync = encryption_sliding_sync(client, Duration::from_secs(10)).await?;
+    let sync_task = matrix_sdk::executor::spawn(async move {
+        let stream = sync.sync();
+        futures_util::pin_mut!(stream);
+        while let Some(result) = stream.next().await {
+            if let Err(e) = result {
+                tracing::warn!("encryption sync during verification failed: {e:#}");
+            }
+        }
+    });
+
+    let flow = matrix_sdk::timeout::timeout(run_sas_flow(&request, compare), SAS_TIMEOUT);
+    let outcome = match select(std::pin::pin!(flow), std::pin::pin!(cancel)).await {
+        Either::Left((Ok(outcome), _)) => outcome,
+        // Tells the other device to stop waiting.
+        Either::Left((Err(_), _)) => {
+            request.cancel().await.ok();
+            Err(anyhow::anyhow!("timed out waiting for the other device"))
+        }
+        Either::Right(_) => {
+            request.cancel().await.ok();
+            Ok(false)
+        }
+    };
+    sync_task.abort();
+
+    // If the other device confirmed last, our `m.key.verification.done` is still
+    // queued; it only cross-signs us once it receives it. Send it before exiting.
+    if matches!(outcome, Ok(true)) {
+        sync_encryption_state(client).await?;
+    }
+    outcome
+}
+
+async fn run_sas_flow<F, Fut>(request: &VerificationRequest, compare: F) -> Result<bool>
+where
+    F: FnOnce([Emoji; 7]) -> Fut,
+    Fut: Future<Output = Result<bool>>,
+{
+    use futures_util::StreamExt;
+    use matrix_sdk::encryption::verification::{SasState, VerificationRequestState};
+
+    // 1. Wait for the other device to accept, then start SAS (or accept theirs).
+    let mut request_changes = request.changes();
+    let sas = loop {
+        if request.is_ready() {
+            if let Some(sas) = request.start_sas().await.anyhow()? {
+                break sas;
+            }
+        }
+        match request_changes.next().await {
+            Some(VerificationRequestState::Transitioned { verification }) => {
+                let sas = verification
+                    .sas()
+                    .context("other device started an unsupported verification method")?;
+                sas.accept().await.anyhow()?;
+                break sas;
+            }
+            Some(VerificationRequestState::Cancelled(info)) => {
+                anyhow::bail!("cancelled: {}", info.reason())
+            }
+            Some(_) => {}
+            None => anyhow::bail!("verification request ended"),
+        }
+    };
+
+    // 2. Compare emojis, then wait for both sides to confirm.
+    let mut sas_changes = sas.changes();
+    let mut compare = Some(compare);
+    loop {
+        if let Some(emojis) = sas.emoji() {
+            if let Some(compare) = compare.take() {
+                if compare(emojis).await? {
+                    sas.confirm()
+                        .await
+                        .anyhow()
+                        .context("failed to confirm SAS")?;
+                } else {
+                    sas.cancel().await.ok();
+                    return Ok(false);
+                }
+            }
+        }
+        if sas.is_done() {
+            return Ok(true);
+        }
+        match sas_changes.next().await {
+            Some(SasState::Cancelled(info)) => anyhow::bail!("cancelled: {}", info.reason()),
+            Some(_) => {}
+            None => anyhow::bail!("verification ended"),
+        }
+    }
 }
