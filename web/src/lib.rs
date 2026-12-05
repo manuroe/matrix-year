@@ -128,18 +128,18 @@ impl Session {
 }
 
 async fn restore() -> Result<Option<Session>> {
-    let Some(saved) = storage()?.get_item(SESSION_KEY).ok().flatten() else {
+    let Some(saved) = load_session()? else {
         return Ok(None);
     };
-    let saved: StoredSession = serde_json::from_str(&saved).context("Corrupt saved session")?;
 
     let client = my::sdk::client_builder(&saved.store, &saved.passphrase)
         .homeserver_url(&saved.homeserver)
+        .handle_refresh_tokens()
         .build()
         .await
         .anyhow()
         .context("Failed to build client")?;
-    my::sdk::stay_offline(&client).await?;
+    set_up(&client).await?;
     client
         .restore_session(MatrixSession {
             meta: SessionMeta {
@@ -179,16 +179,19 @@ async fn login(server: &str, user: &str, password: &str) -> Result<Session> {
 
     let client = my::sdk::client_builder(&store, &passphrase)
         .server_name_or_homeserver_url(server)
+        .handle_refresh_tokens()
         .build()
         .await
         .anyhow()
         .context("Failed to find the homeserver")?;
-    my::sdk::stay_offline(&client).await?;
+    set_up(&client).await?;
 
     client
         .matrix_auth()
         .login_username(user, password.trim())
         .initial_device_display_name("matrix-year-web")
+        // Short-lived access tokens where the server offers them; `set_up` saves refreshed ones.
+        .request_refresh_token()
         .send()
         .await
         .anyhow()
@@ -206,14 +209,39 @@ async fn login(server: &str, user: &str, password: &str) -> Result<Session> {
         passphrase,
         store: store.clone(),
     };
-    storage()?
-        .set_item(SESSION_KEY, &serde_json::to_string(&saved)?)
-        .map_err(|_| anyhow!("Failed to save the session"))?;
+    save_session(&saved)?;
 
     // Uploads this device's keys and fetches the cross-signing state.
     my::sdk::sync_encryption_state(&client).await?;
 
     Ok(Session { client, store })
+}
+
+/// Setup of every client, before it logs in or restores a session: presence
+/// stays offline, and refreshed tokens are saved.
+async fn set_up(client: &Client) -> Result<()> {
+    my::sdk::stay_offline(client).await?;
+    // With `handle_refresh_tokens`, the SDK refreshes an expired access token
+    // (MAS's last minutes, a crawl takes longer), then calls the second
+    // callback. The first one only serves the SDK's cross-process lock, unused.
+    client
+        .set_session_callbacks(
+            Box::new(|_| {
+                let saved = load_session()?.context("No saved session")?;
+                Ok(SessionTokens {
+                    access_token: saved.access_token,
+                    refresh_token: saved.refresh_token,
+                })
+            }),
+            Box::new(|client| {
+                let mut saved = load_session()?.context("No saved session")?;
+                let tokens = client.session_tokens().context("No session tokens")?;
+                saved.access_token = tokens.access_token;
+                saved.refresh_token = tokens.refresh_token;
+                Ok(save_session(&saved)?)
+            }),
+        )
+        .anyhow()
 }
 
 /// Same check as `commands::login::maybe_verify_device`.
@@ -330,6 +358,21 @@ async fn crawl_window(
         stats_builder::build_stats(inputs, &user_id, None, None, &scope, joined_rooms.len())
             .context("Failed to build account stats")?;
     serde_json::to_string_pretty(&stats).context("Failed to serialize stats")
+}
+
+fn load_session() -> Result<Option<StoredSession>> {
+    storage()?
+        .get_item(SESSION_KEY)
+        .ok()
+        .flatten()
+        .map(|saved| serde_json::from_str(&saved).context("Corrupt saved session"))
+        .transpose()
+}
+
+fn save_session(saved: &StoredSession) -> Result<()> {
+    storage()?
+        .set_item(SESSION_KEY, &serde_json::to_string(saved)?)
+        .map_err(|_| anyhow!("Failed to save the session"))
 }
 
 fn storage() -> Result<web_sys::Storage> {
