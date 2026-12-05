@@ -11,7 +11,15 @@ use std::collections::HashMap;
 use anyhow::{anyhow, Context, Result};
 use futures_util::StreamExt;
 use matrix_sdk::authentication::matrix::MatrixSession;
+use matrix_sdk::authentication::oauth::registration::{
+    ApplicationType, ClientMetadata, Localized, OAuthGrantType,
+};
+use matrix_sdk::authentication::oauth::{
+    ClientId, ClientRegistrationData, OAuthSession, UserSession,
+};
+use matrix_sdk::ruma::serde::Raw;
 use matrix_sdk::ruma::UserId;
+use matrix_sdk::utils::UrlOrQuery;
 use matrix_sdk::{AuthSession, Client, SessionMeta, SessionTokens};
 use my::commands::crawl::{self, discovery, stats_builder};
 use my::sdk::SdkResultExt;
@@ -23,6 +31,11 @@ use wasm_bindgen::prelude::*;
 const SESSION_KEY: &str = "matrix-year-session";
 /// Name prefix of the app's IndexedDB databases; app.js deletes leftovers.
 const STORE_PREFIX: &str = "matrix-year-";
+/// Page the homeserver's login page redirects to, next to index.html.
+const OAUTH_CALLBACK: &str = "oauth-callback.html";
+/// `client_uri` registered when the app runs on localhost, which MAS refuses
+/// for web clients (docs/web.md).
+const PROJECT_URL: &str = "https://github.com/manuroe/matrix-year";
 
 /// What restoring the client needs, kept as Aurora keeps it: the Matrix
 /// session, the store passphrase and the store name, in localStorage.
@@ -33,6 +46,8 @@ struct StoredSession {
     device_id: String,
     access_token: String,
     refresh_token: Option<String>,
+    /// OAuth 2.0 client ID; none for a password login.
+    oauth_client_id: Option<String>,
     passphrase: String,
     store: String,
 }
@@ -68,11 +83,6 @@ impl Session {
     /// The saved session, if any.
     pub async fn restore() -> Result<Option<Session>, JsError> {
         restore().await.map_err(js_err)
-    }
-
-    /// Logs in with a password, like `my login`, and saves the session.
-    pub async fn login(server: String, user: String, password: String) -> Result<Session, JsError> {
-        login(&server, &user, &password).await.map_err(js_err)
     }
 
     #[wasm_bindgen(getter)]
@@ -114,8 +124,10 @@ impl Session {
     /// Logs out on the homeserver, deleting this device, and forgets the
     /// session. app.js then reloads, which deletes the IndexedDB stores.
     pub async fn logout(&self) -> Result<(), JsError> {
+        // Password session: `/logout` deletes the device. OAuth: revoking the
+        // token ends the MAS session, which deletes the device.
         // Like `my logout`: local data goes even if the homeserver can't be reached.
-        if let Err(e) = self.client.matrix_auth().logout().await {
+        if let Err(e) = self.client.logout().await {
             web_sys::console::warn_1(&format!("Homeserver logout failed: {e}").into());
         }
         storage()
@@ -140,17 +152,24 @@ async fn restore() -> Result<Option<Session>> {
         .anyhow()
         .context("Failed to build client")?;
     set_up(&client).await?;
+    let meta = SessionMeta {
+        user_id: UserId::parse(&saved.user_id)?,
+        device_id: saved.device_id.into(),
+    };
+    let tokens = SessionTokens {
+        access_token: saved.access_token,
+        refresh_token: saved.refresh_token,
+    };
+    let session: AuthSession = match saved.oauth_client_id {
+        Some(client_id) => OAuthSession {
+            client_id: ClientId::new(client_id),
+            user: UserSession { meta, tokens },
+        }
+        .into(),
+        None => MatrixSession { meta, tokens }.into(),
+    };
     client
-        .restore_session(MatrixSession {
-            meta: SessionMeta {
-                user_id: UserId::parse(&saved.user_id)?,
-                device_id: saved.device_id.into(),
-            },
-            tokens: SessionTokens {
-                access_token: saved.access_token,
-                refresh_token: saved.refresh_token,
-            },
-        })
+        .restore_session(session)
         .await
         .anyhow()
         .context("Failed to restore session")?;
@@ -161,7 +180,127 @@ async fn restore() -> Result<Option<Session>> {
     }))
 }
 
-async fn login(server: &str, user: &str, password: &str) -> Result<Session> {
+/// A login in progress: the homeserver is found and the client built. The
+/// user logs in with OAuth 2.0 when the homeserver supports it, else with a
+/// password.
+#[wasm_bindgen]
+pub struct Login {
+    client: Client,
+    store: String,
+    passphrase: String,
+    user: String,
+    oauth: bool,
+}
+
+#[wasm_bindgen]
+impl Login {
+    /// Finds the homeserver of `server`, or of the user ID when `server` is
+    /// empty, and how it logs in.
+    pub async fn start(server: String, user: String) -> Result<Login, JsError> {
+        start_login(&server, &user).await.map_err(js_err)
+    }
+
+    /// True when the homeserver logs in with OAuth 2.0 (MAS): use
+    /// `oauth_url` then `finish_oauth`. Else use `password`.
+    #[wasm_bindgen(getter)]
+    pub fn oauth(&self) -> bool {
+        self.oauth
+    }
+
+    /// Registers the app with the homeserver's authorization server and
+    /// returns its login page URL. The SDK keeps the pending login in memory:
+    /// app.js opens the page in a popup so that this page stays loaded.
+    pub async fn oauth_url(&self) -> Result<String, JsError> {
+        self.oauth_url_inner().await.map_err(js_err)
+    }
+
+    /// Finishes the OAuth 2.0 login with the URL the login page redirected
+    /// the popup to, and saves the session.
+    pub async fn finish_oauth(&self, callback_url: String) -> Result<Session, JsError> {
+        self.finish_oauth_inner(&callback_url).await.map_err(js_err)
+    }
+
+    /// Logs in with a password, like `my login`, and saves the session.
+    pub async fn password(&self, password: String) -> Result<Session, JsError> {
+        self.password_inner(&password).await.map_err(js_err)
+    }
+}
+
+impl Login {
+    async fn oauth_url_inner(&self) -> Result<String> {
+        let (redirect_uri, registration) = oauth_registration()?;
+        let mut builder = self
+            .client
+            .oauth()
+            .login(redirect_uri, None, Some(registration), None);
+        // Prefills the login page; a bare username can't be a hint.
+        if let Ok(user_id) = UserId::parse(&self.user) {
+            builder = builder.user_id_hint(&user_id);
+        }
+        let data = builder
+            .build()
+            .await
+            .anyhow()
+            .context("Failed to start the OAuth 2.0 login")?;
+        Ok(data.url.to_string())
+    }
+
+    async fn finish_oauth_inner(&self, callback_url: &str) -> Result<Session> {
+        let url = url::Url::parse(callback_url).context("Bad callback URL")?;
+        self.client
+            .oauth()
+            .finish_login(UrlOrQuery::Url(url))
+            .await
+            .anyhow()
+            .context("login failed")?;
+        self.logged_in().await
+    }
+
+    async fn password_inner(&self, password: &str) -> Result<Session> {
+        self.client
+            .matrix_auth()
+            .login_username(&self.user, password.trim())
+            .initial_device_display_name("matrix-year-web")
+            // Short-lived access tokens where the server offers them; `set_up` saves refreshed ones.
+            .request_refresh_token()
+            .send()
+            .await
+            .anyhow()
+            .context("login failed")?;
+        self.logged_in().await
+    }
+
+    /// Saves the new session and syncs its encryption state.
+    async fn logged_in(&self) -> Result<Session> {
+        let (meta, tokens, oauth_client_id) = match self.client.session() {
+            Some(AuthSession::Matrix(s)) => (s.meta, s.tokens, None),
+            Some(AuthSession::OAuth(s)) => {
+                (s.user.meta, s.user.tokens, Some(s.client_id.to_string()))
+            }
+            _ => anyhow::bail!("unexpected session type"),
+        };
+        save_session(&StoredSession {
+            homeserver: self.client.homeserver().to_string(),
+            user_id: meta.user_id.to_string(),
+            device_id: meta.device_id.to_string(),
+            access_token: tokens.access_token,
+            refresh_token: tokens.refresh_token,
+            oauth_client_id,
+            passphrase: self.passphrase.clone(),
+            store: self.store.clone(),
+        })?;
+
+        // Uploads this device's keys and fetches the cross-signing state.
+        my::sdk::sync_encryption_state(&self.client).await?;
+
+        Ok(Session {
+            client: self.client.clone(),
+            store: self.store.clone(),
+        })
+    }
+}
+
+async fn start_login(server: &str, user: &str) -> Result<Login> {
     let user = user.trim();
     // An empty server falls back to the server part of a full user ID, as in the CLI.
     let server = match (server.trim(), user.split_once(':')) {
@@ -186,35 +325,57 @@ async fn login(server: &str, user: &str, password: &str) -> Result<Session> {
         .context("Failed to find the homeserver")?;
     set_up(&client).await?;
 
-    client
-        .matrix_auth()
-        .login_username(user, password.trim())
-        .initial_device_display_name("matrix-year-web")
-        // Short-lived access tokens where the server offers them; `set_up` saves refreshed ones.
-        .request_refresh_token()
-        .send()
-        .await
-        .anyhow()
-        .context("login failed")?;
-
-    let Some(AuthSession::Matrix(session)) = client.session() else {
-        anyhow::bail!("unexpected session type");
+    // OAuth 2.0 when the homeserver advertises an authorization server (MAS).
+    let oauth = match client.oauth().server_metadata().await {
+        Err(e) if e.is_not_supported() => false,
+        result => {
+            result
+                .anyhow()
+                .context("Failed to read the homeserver's OAuth 2.0 metadata")?;
+            true
+        }
     };
-    let saved = StoredSession {
-        homeserver: client.homeserver().to_string(),
-        user_id: session.meta.user_id.to_string(),
-        device_id: session.meta.device_id.to_string(),
-        access_token: session.tokens.access_token,
-        refresh_token: session.tokens.refresh_token,
+
+    Ok(Login {
+        client,
+        store,
         passphrase,
-        store: store.clone(),
-    };
-    save_session(&saved)?;
+        user: user.to_owned(),
+        oauth,
+    })
+}
 
-    // Uploads this device's keys and fetches the cross-signing state.
-    my::sdk::sync_encryption_state(&client).await?;
+/// The redirect URI and the client metadata the app registers with, both
+/// derived from the page's URL.
+///
+/// MAS's default policy wants a web client's `client_uri` and redirect URIs on
+/// https, not localhost, and on the same host. On localhost the app registers
+/// as a native client instead: MAS accepts `http://localhost` redirect URIs
+/// for those, and the `client_uri` is the project's page.
+fn oauth_registration() -> Result<(url::Url, ClientRegistrationData)> {
+    let href = web_sys::window()
+        .context("No window")?
+        .location()
+        .href()
+        .map_err(|_| anyhow!("No page URL"))?;
+    let page = url::Url::parse(&href)?;
+    let redirect_uri = page.join(OAUTH_CALLBACK)?;
+    let (application_type, client_uri) =
+        if matches!(page.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")) {
+            (ApplicationType::Native, url::Url::parse(PROJECT_URL)?)
+        } else {
+            (ApplicationType::Web, page.join("./")?)
+        };
 
-    Ok(Session { client, store })
+    let mut metadata = ClientMetadata::new(
+        application_type,
+        vec![OAuthGrantType::AuthorizationCode {
+            redirect_uris: vec![redirect_uri.clone()],
+        }],
+        Localized::new(client_uri, None),
+    );
+    metadata.client_name = Some(Localized::new("matrix-year".to_owned(), None));
+    Ok((redirect_uri, Raw::new(&metadata)?.into()))
 }
 
 /// Setup of every client, before it logs in or restores a session: presence

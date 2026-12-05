@@ -52,7 +52,7 @@ jobs:
       - name: Assemble site
         run: |
           mkdir -p _site/pkg
-          cp web/index.html web/app.js web/style.css _site/
+          cp web/index.html web/app.js web/style.css web/oauth-callback.html web/oauth-callback.js _site/
           cp web/pkg/my_web.js web/pkg/my_web_bg.wasm _site/pkg/
 
       - uses: actions/upload-pages-artifact@v4

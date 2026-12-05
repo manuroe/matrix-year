@@ -21,8 +21,18 @@
       <form id="login" hidden>
         <label>Server <input name="server" placeholder="matrix.org or https://matrix.example.org; empty to use the user ID's"></label>
         <label>User ID or username <input name="user" required autocomplete="username" placeholder="@alice:example.org or alice"></label>
+        <button>Next</button>
+      </form>
+      <div id="oauth" hidden>
+        <p>Your homeserver logs you in on its own page, in a popup window.</p>
+        <button type="button" id="oauth-start">Log in with your homeserver</button>
+        <button type="button" id="oauth-cancel" class="live" hidden>Cancel</button>
+        <button type="button" id="oauth-back">Change server</button>
+      </div>
+      <form id="password" hidden>
         <label>Password <input name="password" type="password" required autocomplete="current-password"></label>
         <button>Log in</button>
+        <button type="button" id="password-back">Change server</button>
       </form>
       <form id="verify" hidden>
         <p>Your account has cross-signing enabled. This new device must be verified to decrypt your history.</p>

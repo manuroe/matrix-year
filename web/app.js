@@ -1,16 +1,18 @@
 // UI of the web app. The Rust side (src/lib.rs, built into pkg/) does the work.
-import init, { Session, render_report } from "./pkg/my_web.js";
+import init, { Login, Session, render_report } from "./pkg/my_web.js";
 
 const $ = (id) => document.getElementById(id);
-let session;
+// `login`: a login in progress (server found); `session`: logged in.
+let login, session;
 
 function status(text) {
   $("status").textContent = text;
 }
 
-// Runs a task with the controls disabled; errors go to the status line.
+// Runs a task with the controls disabled, but those of class "live" (cancel
+// buttons); errors go to the status line.
 async function run(task) {
-  const controls = document.querySelectorAll("button, input");
+  const controls = document.querySelectorAll("button:not(.live), input");
   controls.forEach((c) => (c.disabled = true));
   try {
     await task();
@@ -25,6 +27,8 @@ async function run(task) {
 
 function showAccount() {
   $("login").hidden = !!session;
+  $("oauth").hidden = true;
+  $("password").hidden = true;
   $("verify").hidden = true;
   $("session").hidden = !session;
   if (session) $("user-id").textContent = session.user_id;
@@ -63,20 +67,95 @@ async function deleteStaleStores(keep) {
 
 $("login").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const { server, user, password } = ev.target.elements;
+  const { server, user } = ev.target.elements;
+  run(async () => {
+    status("Finding the homeserver…");
+    login = await Login.start(server.value, user.value);
+    $("login").hidden = true;
+    $(login.oauth ? "oauth" : "password").hidden = false;
+    status("");
+  });
+});
+
+// Back to the server form; the abandoned login's store goes at the next load.
+for (const id of ["oauth-back", "password-back"]) {
+  $(id).addEventListener("click", () => {
+    login = undefined;
+    showAccount();
+  });
+}
+
+$("password").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const { password } = ev.target.elements;
   run(async () => {
     status("Logging in…");
-    session = await Session.login(server.value, user.value, password.value);
+    const newSession = await login.password(password.value);
     password.value = "";
-    status(`✓ Logged in as ${session.user_id}`);
-    if (await session.needs_verification()) {
-      $("login").hidden = true;
-      $("verify").hidden = false;
-    } else {
-      showAccount();
+    await loggedIn(newSession);
+  });
+});
+
+// The SDK keeps the pending OAuth login in this page's memory, so the
+// homeserver's login page opens in a popup. It redirects the popup to
+// oauth-callback.html, which sends its URL back here.
+$("oauth-start").addEventListener("click", () => {
+  // Opened now, empty: popup blockers allow it only during the click.
+  const popup = window.open("", "matrix-year-oauth", "popup,width=600,height=700");
+  run(async () => {
+    if (!popup) throw new Error("The popup was blocked: allow popups for this site");
+    try {
+      status("Opening your homeserver's login page…");
+      const url = await login.oauth_url();
+      const callback = oauthCallback();
+      popup.location.href = url;
+      status("Log in in the popup window…");
+      const callbackUrl = await callback;
+      status("Logging in…");
+      await loggedIn(await login.finish_oauth(callbackUrl));
+    } finally {
+      popup.close();
     }
   });
 });
+
+// The callback URL from oauth-callback.html, or an error on Cancel.
+// BroadcastChannel rather than window.opener: the login page may sever the
+// opener (Cross-Origin-Opener-Policy). For the same reason popup.closed can't
+// tell whether the user closed the popup, hence the Cancel button.
+function oauthCallback() {
+  return new Promise((resolve, reject) => {
+    const channel = new BroadcastChannel("matrix-year-oauth");
+    const cancel = $("oauth-cancel");
+    const done = () => {
+      channel.close();
+      cancel.hidden = true;
+      cancel.onclick = null;
+    };
+    channel.onmessage = (ev) => {
+      done();
+      resolve(ev.data);
+    };
+    cancel.onclick = () => {
+      done();
+      reject(new Error("Login cancelled"));
+    };
+    cancel.hidden = false;
+  });
+}
+
+async function loggedIn(newSession) {
+  session = newSession;
+  login = undefined;
+  status(`✓ Logged in as ${session.user_id}`);
+  if (await session.needs_verification()) {
+    $("oauth").hidden = true;
+    $("password").hidden = true;
+    $("verify").hidden = false;
+  } else {
+    showAccount();
+  }
+}
 
 $("verify").addEventListener("submit", (ev) => {
   ev.preventDefault();
