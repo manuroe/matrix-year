@@ -60,7 +60,7 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 - `src/commands/render/` — one file per format: `md`, `html`, `card` (shareable 1080×1920 SVG, `.svg` file; counts only, never room names, user ID or display name: it is meant to be posted publicly). `html` and `card` reuse `md` helpers (`format_number`, `scope_label`, `fun_facts`, …); `card` reuses `html::esc`.
 - `src/sdk.rs` — `client_builder()` (SQLite on native, IndexedDB on wasm) + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
 - `src/stats.rs` — `Stats` types mirroring the schema.
-- `web/` — the web app (crate `my-web`, wasm only, not a default workspace member): `src/lib.rs` is the wasm-bindgen API over the shared code, `index.html` + `app.js` the UI. See [docs/web.md](docs/web.md).
+- `web/` — the web app (crate `my-web`, wasm only, not a default workspace member): `src/lib.rs` is the wasm-bindgen API over the shared code, `index.html` + `app.js` the UI, `oauth-callback.html` + `.js` the OAuth 2.0 redirect page. See [docs/web.md](docs/web.md).
 
 ## Gotchas
 
@@ -117,7 +117,7 @@ Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
 - `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).
 - `my crawl --until <date>`.
 - Per-account `renders/` dir and `global/version.json` from the original data layout.
-- Web app: emoji verification, crawl DB and `decision`, `status`, `reset`, several accounts (see [docs/web.md](docs/web.md)).
+- Web app: crawl DB and `decision`, `status`, `reset`, several accounts (see [docs/web.md](docs/web.md)). OAuth 2.0 (MAS) login is web only: the CLI logs in with a password.
 
 ## Non-goals
 
