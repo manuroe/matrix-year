@@ -136,6 +136,7 @@ progress::-moz-progress-bar { background: var(--accent); }
 .roomlog { list-style: none; padding: 0; margin: 16px 0 0; font-size: 0.88rem; }
 .roomlog li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
 .roomlog li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomlog button { font-size: inherit; }
 .roomlog progress { flex-basis: 100%; height: 4px; margin: 2px 0 0; }
 #room-failed { margin: 0; }
 .roomlog li.failed { color: var(--warn); }

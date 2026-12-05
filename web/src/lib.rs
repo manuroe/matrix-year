@@ -132,15 +132,19 @@ impl Session {
     /// Crawls the window and returns its stats JSON. `on_progress(progress)`
     /// is called when a room starts, advances or ends; `progress` is
     /// `{ done, total, window_start, rooms: [{ id, name, oldest_ts,
-    /// newest_ts, events }], failed: ["name (error)"] }`: rooms done (cached ones
-    /// included) of rooms to crawl, the window start (ms, null for all time),
-    /// the rooms being read with how far back they got, and the failures.
+    /// newest_ts, events }], failed: ["name (error)"], skipped }`: rooms done
+    /// (cached ones included) of rooms to crawl, the window start (ms, null
+    /// for all time), the rooms being read with how far back they got, the
+    /// failures and how many rooms were skipped. Adding a room ID to `skip`
+    /// (a JS `Set`) stops that room's pagination after its current batch;
+    /// what was read so far counts, and the next crawl finishes the room.
     pub async fn crawl(
         &self,
         window: String,
         on_progress: js_sys::Function,
+        skip: js_sys::Set,
     ) -> Result<String, JsError> {
-        crawl_window(&self.client, &window, &on_progress)
+        crawl_window(&self.client, &window, &on_progress, &skip)
             .await
             .map_err(js_err)
     }
@@ -517,6 +521,8 @@ struct CrawlProgress {
     /// Rooms being read, like the CLI's spinners.
     rooms: Vec<RoomProgress>,
     failed: Vec<String>,
+    /// Rooms the user skipped before they were fully read.
+    skipped: usize,
 }
 
 #[derive(Serialize)]
@@ -541,6 +547,7 @@ async fn crawl_window(
     client: &Client,
     window: &str,
     on_progress: &js_sys::Function,
+    skip: &js_sys::Set,
 ) -> Result<String> {
     let scope = WindowScope::parse(window).context("Failed to parse window")?;
     let (window_start_ts, window_end_ts) = scope.to_timestamp_range();
@@ -584,6 +591,7 @@ async fn crawl_window(
         window_start: window_start_ts,
         rooms: Vec::new(),
         failed: Vec::new(),
+        skipped: 0,
     });
     report(on_progress, &progress);
     let (user_id_ref, cache_ref, latest_ref, progress_ref) = (&user_id, &cache, &latest, &progress);
@@ -625,6 +633,7 @@ async fn crawl_window(
                     }
                     report(on_progress, progress_ref);
                 },
+                || skip.has(&JsValue::from_str(&room_id)),
             )
             .await;
             (room_id, name, crawled)
@@ -642,8 +651,10 @@ async fn crawl_window(
             let mut p = progress.borrow_mut();
             p.done += 1;
             p.rooms.retain(|r| r.id != room_id);
-            if let Err(e) = &result {
-                p.failed.push(format!("{name} ({e:#})"));
+            match &result {
+                Ok(Some(read)) if read.skipped => p.skipped += 1,
+                Err(e) => p.failed.push(format!("{name} ({e:#})")),
+                _ => {}
             }
         }
         report(on_progress, &progress);

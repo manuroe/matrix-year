@@ -171,6 +171,16 @@ the rooms, live, then the rooms in progress for over a second (most finish at
 once and would make the list bounce), each with how far back it got, then
 failures.
 
+A room scanning for over 10 seconds (a big public room, say) offers "Skip".
+The user decides; nothing is skipped on a timer. `crawl_room` takes a
+`skip_requested` check that the pagination loop calls between batches (the
+CLI passes one that is always false); the web app's checks a JS `Set` of room
+IDs filled by the Skip buttons. A skipped room keeps what was read: its
+partial counts go into the stats and its events stay in the event cache. It
+is not stored in the room cache, so the next scan finishes it from where it
+stopped, without refetching. The report bar then says how many rooms were
+skipped.
+
 ## Aurora findings
 
 [Aurora](https://github.com/element-hq/aurora) (commit `4c0fd94`, Oct 2026) is

@@ -54,7 +54,10 @@ pub async fn setup_event_cache(
 /// Stops when:
 /// - The room's creation is reached (`reached_start`), OR
 /// - No more events are returned, OR
-/// - The window start is reached (if specified)
+/// - The window start is reached (if specified), OR
+/// - `skip_requested()` returns true, checked between batches: the user
+///   skipped the room (`RoomCrawlStats::skipped`). The events read so far
+///   stay in the event cache, so a later crawl resumes from there.
 ///
 /// # Returns
 ///
@@ -78,6 +81,7 @@ pub async fn paginate_and_collect_detailed_stats<F>(
     newest_event_id_initial: Option<String>,
     newest_ts_initial: Option<i64>,
     progress_callback: F,
+    skip_requested: impl Fn() -> bool,
 ) -> Result<(RoomCrawlStats, DetailedPaginationStats)>
 where
     F: Fn(&str, Option<i64>, Option<i64>, usize),
@@ -127,7 +131,12 @@ where
         processor.process(&mut stats, event);
     }
 
+    let mut skipped = false;
     loop {
+        if skip_requested() {
+            skipped = true;
+            break;
+        }
         let outcome = pagination
             .run_backwards_once(PAGINATION_BATCH_SIZE as u16)
             .await
@@ -172,6 +181,7 @@ where
         room_name: room_name.to_string(),
         total_events: stats.total_events,
         user_events: stats.user_events,
+        skipped,
     };
 
     Ok((crawl_stats, stats))

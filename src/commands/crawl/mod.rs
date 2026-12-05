@@ -384,6 +384,7 @@ async fn crawl_single_room(
         &user_id,
         &room_name,
         &*progress_callback,
+        || false,
     )
     .await;
 
@@ -402,7 +403,9 @@ pub struct RoomCrawl {
 /// when its latest event (`latest_event_id`, from discovery) is unchanged;
 /// else pulls its keys from the key backup, paginates it and stores complete
 /// aggregates in the cache. Classifies the room either way. Shared with the
-/// web app.
+/// web app, whose user can skip a room: `skip_requested` (always false on the
+/// CLI) stops its pagination between batches; a skipped room keeps what was
+/// read but is not cached, so the next crawl finishes it.
 #[allow(clippy::too_many_arguments)]
 pub async fn crawl_room<F>(
     room: &matrix_sdk::Room,
@@ -413,6 +416,7 @@ pub async fn crawl_room<F>(
     user_id: &str,
     room_name: &str,
     progress_callback: F,
+    skip_requested: impl Fn() -> bool,
 ) -> RoomCrawl
 where
     F: Fn(&str, Option<i64>, Option<i64>, usize),
@@ -457,12 +461,13 @@ where
             None, // No initial newest event - start from current
             None, // No initial newest ts
             progress_callback,
+            skip_requested,
         )
         .await
         {
             Ok((crawl_stats, detailed)) => {
                 if let Some(latest) =
-                    latest_event_id.filter(|_| room_cache::is_complete(&detailed, window_start_ts))
+                    latest_event_id.filter(|_| cacheable(&crawl_stats, &detailed, window_start_ts))
                 {
                     if let Err(e) = cache.put(room.room_id().as_str(), latest, &detailed).await {
                         tracing::warn!("Room cache write failed for {}: {:#}", room.room_id(), e);
@@ -487,6 +492,16 @@ where
             room_type: None,
         }
     }
+}
+
+/// Whether a paginated room's aggregates go in the room cache: they cover the
+/// window and the user did not skip the room.
+fn cacheable(
+    read: &RoomCrawlStats,
+    detailed: &types::DetailedPaginationStats,
+    window_start_ts: Option<i64>,
+) -> bool {
+    !read.skipped && room_cache::is_complete(detailed, window_start_ts)
 }
 
 /// Room classification (DM, public, private).
@@ -516,5 +531,33 @@ async fn classify_room_type(room: &matrix_sdk::Room) -> Result<RoomType> {
     match join_rule {
         Some(JoinRule::Public) => Ok(RoomType::Public),
         _ => Ok(RoomType::Private),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skipped_room_is_not_cached() {
+        let detailed = types::DetailedPaginationStats {
+            fully_crawled: true,
+            ..Default::default()
+        };
+        let mut read = RoomCrawlStats {
+            room_id: "!r:example.org".into(),
+            oldest_event_id: None,
+            oldest_ts: None,
+            newest_event_id: None,
+            newest_ts: None,
+            fully_crawled: true,
+            room_name: "Room".into(),
+            total_events: 0,
+            user_events: 0,
+            skipped: false,
+        };
+        assert!(cacheable(&read, &detailed, None));
+        read.skipped = true;
+        assert!(!cacheable(&read, &detailed, None));
     }
 }

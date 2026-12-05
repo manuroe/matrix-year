@@ -30,6 +30,8 @@ pub struct RoomCrawlStats {
     pub room_name: String,
     pub total_events: usize,
     pub user_events: usize,
+    /// The user skipped the room before the crawl covered the window.
+    pub skipped: bool,
 }
 
 /// Detailed statistics collected during pagination for stats generation.
