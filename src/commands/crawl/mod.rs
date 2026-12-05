@@ -311,16 +311,6 @@ async fn crawl_rooms_parallel(
                     let _ =
                         db.update_max_event_counts(&room_id, stats.total_events, stats.user_events);
 
-                    // Only rooms you wrote in: the others would flood the output.
-                    if stats.user_events > 0 {
-                        let formatted = progress::format_completed_room(
-                            &room_name,
-                            stats.total_events,
-                            stats.user_events,
-                        );
-                        progress.println(&format!("  ✓ {}", formatted));
-                    }
-
                     // Collect room stats input for aggregation
                     if let (Some(room_type), Some(detailed)) = (room_type, detailed_stats) {
                         room_stats_inputs.push(stats_builder::RoomStatsInput {
