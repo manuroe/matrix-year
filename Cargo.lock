@@ -2718,6 +2718,7 @@ dependencies = [
  "jsonschema",
  "matrix-sdk",
  "matrix-sdk-base",
+ "matrix-sdk-store-encryption",
  "matrix-sdk-ui",
  "rand 0.10.4",
  "rusqlite",

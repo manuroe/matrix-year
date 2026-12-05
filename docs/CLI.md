@@ -156,7 +156,7 @@ my crawl <window> [--user-id <@alice:example.org>]
 
 **Behavior:**
 - **Stage 1:** Discovers rooms via sliding sync (growing mode, batch size 50, 1 event per room to capture latest).
-- **Stage 2:** Paginates backward through historical events for rooms that need data within the window (batches of 100, parallel with 8 concurrent rooms).
+- **Stage 2:** Paginates backward through historical events for rooms that need data within the window (batches of 100, parallel with 8 concurrent rooms). A room with no new event since the last crawl of the same window is not read again: its counts come from the room cache, kept encrypted in the SDK state store (`my reset` clears it).
 - **Stage 3:** Builds account-level statistics from crawled events and saves to `.my/accounts/<account>/stats-<window>.json`.
 - Shows live progress: an overall bar, then one spinner per room being crawled with its event count and how far back it has fetched. Lists each room you wrote in during the window (`N events · M from you`, counted inside the window), then a summary line.
 - Progress goes to stderr; the stats and report paths go to stdout.

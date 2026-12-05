@@ -10,9 +10,11 @@
 /// - **discovery**: Room list sync via sliding sync
 /// - **pagination**: Event backward pagination and aggregation
 /// - **progress**: Progress reporting and UI
+/// - **room_cache**: Per-room aggregates of a window, kept between crawls
 ///
 /// The web app (web/) shares the room-level crawl (`discovery`, `crawl_room`,
-/// `stats_builder`); the account loop, `db`, `decision` and `progress` are CLI only.
+/// `room_cache`, `stats_builder`); the account loop, `db`, `decision` and
+/// `progress` are CLI only.
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context;
 use anyhow::Result;
@@ -49,6 +51,9 @@ mod pagination;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod progress;
+
+pub mod room_cache;
+use room_cache::RoomCache;
 
 pub mod stats_builder;
 #[cfg(not(target_family = "wasm"))]
@@ -121,6 +126,12 @@ async fn crawl_account(
     let (_account_dir_path, client, db) = setup_account(account_id, account_dir)
         .await
         .context("Account setup failed")?;
+    let passphrase = crate::secrets::AccountSecretsStore::new(account_id)?
+        .get_db_passphrase()
+        .context("No database passphrase stored")?;
+    let cache = RoomCache::open(&client, &passphrase, &window_scope.key)
+        .await
+        .context("Failed to open the room cache")?;
 
     // 2) Discover rooms via sliding sync
     let room_list = fetch_room_list_via_sliding_sync(&client).await?;
@@ -166,8 +177,16 @@ async fn crawl_account(
 
     // 4) Crawl rooms (parallel pagination, sequential DB updates)
     let total_rooms = rooms_to_crawl.len();
-    let (success_count, error_count, room_stats_inputs) =
-        crawl_rooms_parallel(rooms_to_crawl, window_scope, &db, account_id, total_rooms).await;
+    let (success_count, error_count, room_stats_inputs) = crawl_rooms_parallel(
+        rooms_to_crawl,
+        window_scope,
+        &db,
+        &cache,
+        &latest_events,
+        account_id,
+        total_rooms,
+    )
+    .await;
 
     let with_yours = room_stats_inputs
         .iter()
@@ -209,6 +228,8 @@ async fn crawl_rooms_parallel(
     rooms: Vec<matrix_sdk::Room>,
     window_scope: &WindowScope,
     db: &db::CrawlDb,
+    cache: &RoomCache,
+    latest_events: &HashMap<String, (String, i64)>,
     account_id: &str,
     total_rooms: usize,
 ) -> (usize, usize, Vec<stats_builder::RoomStatsInput>) {
@@ -226,8 +247,13 @@ async fn crawl_rooms_parallel(
         .map(move |room| {
             let uid = user_id.clone();
             let progress_for_room = progress_for_stream.clone();
+            let latest_event_id = latest_events
+                .get(room.room_id().as_str())
+                .map(|(id, _)| id.as_str());
             crawl_single_room(
                 room,
+                cache,
+                latest_event_id,
                 window_start_ts,
                 window_end_ts,
                 uid,
@@ -237,16 +263,33 @@ async fn crawl_rooms_parallel(
         })
         .buffer_unordered(MAX_CONCURRENCY);
 
-    while let Some((room, stats_res, room_type, detailed_stats, spinner)) = stream.next().await {
+    while let Some((room, room_name, crawl, spinner)) = stream.next().await {
         // Finish spinner before printing results
         if let Some(ref sp) = spinner {
             sp.finish_and_clear();
         }
 
         let room_id = room.room_id().to_string();
+        let RoomCrawl {
+            read,
+            detailed: detailed_stats,
+            room_type,
+        } = crawl;
 
-        match stats_res {
-            Ok(stats) => {
+        match read {
+            // From the room cache: the crawl DB already holds this room's coverage.
+            Ok(None) => {
+                success_count += 1;
+                if let (Some(room_type), Some(detailed)) = (room_type, detailed_stats) {
+                    room_stats_inputs.push(stats_builder::RoomStatsInput {
+                        room_id,
+                        room_name: Some(room_name),
+                        room_type,
+                        stats: detailed,
+                    });
+                }
+            }
+            Ok(Some(stats)) => {
                 let room_name = stats.room_name.clone();
 
                 if let Err(e) = db.update_room_metadata(
@@ -294,14 +337,6 @@ async fn crawl_rooms_parallel(
 
                 // Mark as error
                 let _ = db.set_crawl_status(&room_id, db::CrawlStatus::Error(e.to_string()));
-
-                // Fetch room name for error reporting
-                let room_name = room
-                    .display_name()
-                    .await
-                    .ok()
-                    .map(|n| n.to_string())
-                    .unwrap_or_else(|| room.room_id().to_string());
                 progress.println(&format!("  ✗ {} ({})", room_name, e));
             }
         }
@@ -314,14 +349,15 @@ async fn crawl_rooms_parallel(
     (success_count, error_count, room_stats_inputs)
 }
 
-/// Crawls events from a single room.
+/// Crawls events from a single room, or takes them from the room cache.
 ///
-/// Sets up pagination and delegates to the pagination module.
-/// Collects detailed statistics for stats aggregation.
-/// Returns the room, result, room type, detailed stats, and optional spinner handle.
+/// Returns the room, its name, the crawl, and optional spinner handle.
 #[cfg(not(target_family = "wasm"))]
+#[allow(clippy::too_many_arguments)]
 async fn crawl_single_room(
     room: matrix_sdk::Room,
+    cache: &RoomCache,
+    latest_event_id: Option<&str>,
     window_start_ts: Option<i64>,
     window_end_ts: i64,
     user_id: String,
@@ -329,9 +365,8 @@ async fn crawl_single_room(
     db: &db::CrawlDb,
 ) -> (
     matrix_sdk::Room,
-    Result<RoomCrawlStats>,
-    Option<RoomType>,
-    Option<types::DetailedPaginationStats>,
+    String,
+    RoomCrawl,
     Option<indicatif::ProgressBar>,
 ) {
     // Fetch the room's display name before creating the progress callback
@@ -350,8 +385,10 @@ async fn crawl_single_room(
         eprintln!("⚠ Failed to mark room {} as InProgress: {}", room_id, e);
     }
 
-    let (stats_res, detailed_stats, room_type) = crawl_room(
+    let crawl = crawl_room(
         &room,
+        cache,
+        latest_event_id,
         window_start_ts,
         window_end_ts,
         &user_id,
@@ -360,26 +397,46 @@ async fn crawl_single_room(
     )
     .await;
 
-    (room, stats_res, room_type, detailed_stats, spinner)
+    (room, room_name, crawl, spinner)
 }
 
-/// Crawls one room for the window: pulls its keys from the key backup,
-/// paginates it and classifies it. Shared with the web app.
+/// One room's crawl result.
+pub struct RoomCrawl {
+    /// What pagination read; `Ok(None)` when the aggregates came from the room cache.
+    pub read: Result<Option<RoomCrawlStats>>,
+    pub detailed: Option<types::DetailedPaginationStats>,
+    pub room_type: Option<RoomType>,
+}
+
+/// Crawls one room for the window: takes its aggregates from the room cache
+/// when its latest event (`latest_event_id`, from discovery) is unchanged;
+/// else pulls its keys from the key backup, paginates it and stores complete
+/// aggregates in the cache. Classifies the room either way. Shared with the
+/// web app.
+#[allow(clippy::too_many_arguments)]
 pub async fn crawl_room<F>(
     room: &matrix_sdk::Room,
+    cache: &RoomCache,
+    latest_event_id: Option<&str>,
     window_start_ts: Option<i64>,
     window_end_ts: i64,
     user_id: &str,
     room_name: &str,
     progress_callback: F,
-) -> (
-    Result<RoomCrawlStats>,
-    Option<types::DetailedPaginationStats>,
-    Option<RoomType>,
-)
+) -> RoomCrawl
 where
     F: Fn(&str, Option<i64>, Option<i64>, usize),
 {
+    if let Some(latest) = latest_event_id {
+        if let Some(detailed) = cache.get(room.room_id().as_str(), latest).await {
+            return RoomCrawl {
+                read: Ok(None),
+                detailed: Some(detailed),
+                room_type: classify_room_type(room).await.ok(),
+            };
+        }
+    }
+
     // Pull this room's keys from the user's existing key backup so its history
     // decrypts. Read-only; a no-op when no backup key was imported at login.
     if room.encryption_state().is_encrypted() {
@@ -414,13 +471,31 @@ where
         .await
         {
             Ok((crawl_stats, detailed)) => {
-                let room_type = classify_room_type(room).await.ok();
-                (Ok(crawl_stats), Some(detailed), room_type)
+                if let Some(latest) =
+                    latest_event_id.filter(|_| room_cache::is_complete(&detailed, window_start_ts))
+                {
+                    if let Err(e) = cache.put(room.room_id().as_str(), latest, &detailed).await {
+                        tracing::warn!("Room cache write failed for {}: {:#}", room.room_id(), e);
+                    }
+                }
+                RoomCrawl {
+                    read: Ok(Some(crawl_stats)),
+                    detailed: Some(detailed),
+                    room_type: classify_room_type(room).await.ok(),
+                }
             }
-            Err(e) => (Err(e), None, None),
+            Err(e) => RoomCrawl {
+                read: Err(e),
+                detailed: None,
+                room_type: None,
+            },
         }
     } else {
-        (Err(room_event_cache_res.unwrap_err()), None, None)
+        RoomCrawl {
+            read: Err(room_event_cache_res.unwrap_err()),
+            detailed: None,
+            room_type: None,
+        }
     }
 }
 

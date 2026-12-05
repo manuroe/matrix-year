@@ -1,5 +1,6 @@
 //! Data structures for the crawl module.
 
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 /// Metadata about a room discovered during room list sync.
@@ -35,7 +36,8 @@ pub struct RoomCrawlStats {
 ///
 /// Extends basic pagination aggregates with temporal bucketing, reaction tracking,
 /// and room creation detection. All data is aggregated in-memory during event iteration.
-#[derive(Default)]
+/// Kept between crawls in the room cache (`room_cache`).
+#[derive(Default, Serialize, Deserialize)]
 pub struct DetailedPaginationStats {
     // Basic metadata (same as PaginationAggregates)
     pub fully_crawled: bool,
@@ -74,10 +76,14 @@ pub struct DetailedPaginationStats {
     pub threads: HashMap<String, ThreadReplies>,
 
     pub fun: FunCounters,
+
+    /// In-window events still encrypted after the decryption attempt. Their
+    /// keys may arrive later, so such rooms are not served from the room cache.
+    pub undecrypted: usize,
 }
 
 /// In-window replies to one thread, as seen in the room timeline.
-#[derive(Default, Debug, PartialEq)]
+#[derive(Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ThreadReplies {
     /// Replies from everyone, the user included.
     pub total: usize,
@@ -85,7 +91,7 @@ pub struct ThreadReplies {
 }
 
 /// Counters behind the `fun` stats section, summed across rooms.
-#[derive(Default, Debug, PartialEq)]
+#[derive(Default, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FunCounters {
     /// User messages sent encrypted (decrypted or not).
     pub encrypted_messages: usize,

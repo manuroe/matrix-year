@@ -29,6 +29,7 @@ homeserver → crawl (sliding sync + event cache) → SDK store → stats-<windo
 - **Crawl/render separation.** Renderers take a `Stats` value and produce output. They never touch the Matrix SDK, the crawl DB, or the network, and never mutate stats. Same stats in → same bytes out.
 - **Raw events stay raw.** Events live only in the matrix-rust-sdk encrypted store. Crawl reads and aggregates them; it never rewrites or copies message content.
 - **Stats are derived.** Deterministic and recomputable from the SDK store. They hold aggregates only: no message bodies, media URLs, or per-message timestamps (see stats_spec §2).
+- **Room cache.** `crawl::room_cache` keeps each room's per-window aggregates (`DetailedPaginationStats`) in the SDK state store's custom values, so a later crawl of the window skips rooms whose latest event (from discovery) is unchanged. One code path for CLI and web (`crawl::crawl_room`). Only complete entries are stored: the crawl reached the window start or the room creation, and every in-window event decrypted. Stats must come out identical with or without it. Entries are dropped on `room_cache::VERSION`, `stats::SCHEMA_VERSION` or local UTC offset change: bump `VERSION` when the aggregation changes without a schema change.
 - **Stats spec is the contract.** A change to stats fields touches, together: `docs/stats_spec.md`, `docs/stats_schema.json`, `src/stats.rs`, `src/commands/crawl/stats_builder.rs`, the renderer, and `examples/`. Bump `schema_version` on schema change; no backward compatibility is kept.
 - **Render modes.** Every renderer takes `full: bool` (`--full`, off by default). Extended fields, listed in stats_spec §7 "Render modes", render only when it is true, in every format; a new extended field goes on that list. Committed examples are rendered with `--full`.
 - **Account isolation.** Each command acts on accounts chosen via `AccountSelector`; one account's code path never reads another account's dir.
@@ -44,19 +45,19 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 └── accounts/@alice_example.org/
     ├── meta/credentials.json         # tokens + SDK store passphrase (0600) — only via secrets::AccountSecretsStore
     ├── meta/session.json             # SDK session restore data
-    ├── sdk/                          # matrix-rust-sdk SQLite stores (events, crypto)
-    ├── db.sqlite                     # crawl metadata per room — only via commands::crawl::db
+    ├── sdk/                          # matrix-rust-sdk SQLite stores (events, crypto; the state store also holds the room cache)
+    ├── db.sqlite                     # crawl coverage per room, for `decision` and `my status` — only via commands::crawl::db
     ├── sdk_logs/sdk.log              # tracing output, appended forever
     └── stats-<window>.json           # crawl output, render input
 ```
 
-`my reset` deletes `db.sqlite` and the SDK state, event-cache and media stores; it keeps `meta/` and `sdk/matrix-sdk-crypto.sqlite3` (this device's keys: deleting them breaks the still-logged-in device). `my logout` deletes the whole account dir.
+`my reset` deletes `db.sqlite` and the SDK state (with the room cache), event-cache and media stores; it keeps `meta/` and `sdk/matrix-sdk-crypto.sqlite3` (this device's keys: deleting them breaks the still-logged-in device). `my logout` deletes the whole account dir.
 
 ## Code map
 
 - `src/main.rs` — clap CLI, window shorthand, render dispatch, stats file writing.
 - `src/commands/<cmd>` — one module per command; grow a file into a folder when it needs submodules.
-- `src/commands/crawl/` — `discovery` (sliding sync), `decision` (skip/paginate per room), `pagination`, `stats_builder`.
+- `src/commands/crawl/` — `discovery` (sliding sync), `decision` (skip/paginate per room), `room_cache`, `pagination`, `stats_builder`.
 - `src/commands/render/` — one file per format: `md`, `html`, `card` (shareable 1080×1920 SVG, `.svg` file; counts only, never room names, user ID or display name: it is meant to be posted publicly). `html` and `card` reuse `md` helpers (`format_number`, `scope_label`, `fun_facts`, …); `card` reuses `html::esc`.
 - `src/sdk.rs` — `client_builder()` (SQLite on native, IndexedDB on wasm) + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
 - `src/stats.rs` — `Stats` types mirroring the schema.
@@ -66,6 +67,7 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 
 - The SDK marks the user online with every sync unless `sdk::stay_offline()` ran on the client first. One sliding sync with to-device/E2EE extensions per process: crawl discovery carries them, `sdk::encryption_sliding_sync()` serves login and verification.
 - The tracing subscriber initialises once per process: a multi-account command logs every account into the **first** account's `sdk_logs/sdk.log`; session separator lines tell them apart. `RUST_LOG` overrides levels.
+- The SQLite state store keeps custom values in clear text (IndexedDB encrypts them): `room_cache` encrypts its entries itself, with a `StoreCipher` keyed by the store passphrase. Anything else put in custom values must do the same.
 - Align terminal text by display width (`unicode-width`), never `.chars().count()`: room names carry emoji and CJK.
 - `my --help` text is hand-written in `HELP_MAIN`/`HELP_RENDER` in `src/main.rs`, separate from clap doc comments. Update both, and `docs/CLI.md`, when CLI behaviour changes.
 - The schema test validates only `examples/stats/example-stats.json`; the other example files are unchecked.
@@ -113,7 +115,6 @@ Live login/E2EE integration test (needs a real account in `.env`, from `.env.tem
 Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
 
 - Renderer `gif` (`md`, `html` and `card` exist; no `json` renderer: the stats file is the JSON output); renderer themes.
-- Stats cache in SQLite (`stats.sqlite`) instead of recomputing on every crawl.
 - `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).
 - `my crawl --until <date>`.
 - Per-account `renders/` dir and `global/version.json` from the original data layout.

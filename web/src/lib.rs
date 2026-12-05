@@ -514,11 +514,17 @@ async fn crawl_window(
     let (window_start_ts, window_end_ts) = scope.to_timestamp_range();
     let user_id = client.user_id().context("Not logged in")?.to_string();
 
-    let latest_ts: HashMap<String, i64> = discovery::fetch_room_list_via_sliding_sync(client)
-        .await?
-        .into_iter()
-        .filter_map(|r| Some((r.room_id, r.last_event_ts?)))
-        .collect();
+    let passphrase = load_session()?.context("No saved session")?.passphrase;
+    let cache = crawl::room_cache::RoomCache::open(client, &passphrase, &scope.key)
+        .await
+        .context("Failed to open the room cache")?;
+
+    let latest: HashMap<String, (String, i64)> =
+        discovery::fetch_room_list_via_sliding_sync(client)
+            .await?
+            .into_iter()
+            .filter_map(|r| Some((r.room_id, (r.last_event_id?, r.last_event_ts?))))
+            .collect();
 
     // Spaces hold no conversation: skip them like discovery does.
     let joined_rooms: Vec<_> = client
@@ -526,22 +532,22 @@ async fn crawl_window(
         .into_iter()
         .filter(|room| !room.is_space())
         .collect();
-    // ponytail: the CLI's rule for never-crawled rooms (crawl::decision), with
-    // no crawl DB: every run re-reads the window, from the IndexedDB event
-    // cache for what was fetched before. Port the DB if that proves slow.
+    // The CLI's rule for never-crawled rooms (crawl::decision), with no crawl
+    // DB: rooms quiet since the window start are skipped. Rooms unchanged
+    // since the last crawl of the window come from the room cache.
     let rooms: Vec<_> = joined_rooms
         .iter()
         .filter(|room| {
             !matches!(
-                (window_start_ts, latest_ts.get(room.room_id().as_str())),
-                (Some(start), Some(ts)) if *ts < start
+                (window_start_ts, latest.get(room.room_id().as_str())),
+                (Some(start), Some((_, ts))) if *ts < start
             )
         })
         .cloned()
         .collect();
 
     let total = rooms.len();
-    let user_id_ref = &user_id;
+    let (user_id_ref, cache_ref, latest_ref) = (&user_id, &cache, &latest);
     let mut results = futures_util::stream::iter(rooms)
         .map(|room| async move {
             let name = room
@@ -549,8 +555,13 @@ async fn crawl_window(
                 .await
                 .map(|n| n.to_string())
                 .unwrap_or_else(|_| room.room_id().to_string());
+            let latest_event_id = latest_ref
+                .get(room.room_id().as_str())
+                .map(|(id, _)| id.as_str());
             let crawled = crawl::crawl_room(
                 &room,
+                cache_ref,
+                latest_event_id,
                 window_start_ts,
                 window_end_ts,
                 user_id_ref,
@@ -564,7 +575,12 @@ async fn crawl_window(
 
     let mut inputs = Vec::new();
     let mut done = 0u32;
-    while let Some((room_id, name, (result, detailed, room_type))) = results.next().await {
+    while let Some((room_id, name, crawled)) = results.next().await {
+        let crawl::RoomCrawl {
+            read: result,
+            detailed,
+            room_type,
+        } = crawled;
         done += 1;
         let message = match &result {
             Ok(_) => name.clone(),

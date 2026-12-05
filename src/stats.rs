@@ -8,6 +8,9 @@ use anyhow::{anyhow, bail};
 #[cfg(test)]
 use jsonschema::{Draft, Validator};
 
+/// `schema_version` of the stats this code writes (docs/stats_schema.json).
+pub const SCHEMA_VERSION: i32 = 3;
+
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Stats {
     pub schema_version: i32,

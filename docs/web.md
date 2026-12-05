@@ -51,7 +51,8 @@ user's homeserver               state, crypto, event-cache and media stores
 | Recovery key verification | Same calls as `verify_with_recovery_key` |
 | Emoji (SAS) verification | Shared `sdk::verify_with_sas`: the CLI and the web app only differ in how they show the emojis and cancel |
 | Crawl: discovery, per-room pagination, stats | Shared code |
-| Crawl DB (`db.sqlite`), `decision` | Not ported. Only the rule for never-crawled rooms applies: rooms whose latest event predates the window are skipped. Each run re-reads the window, from the IndexedDB event cache for events fetched before |
+| Crawl DB (`db.sqlite`), `decision` | Not ported. Only the rule for never-crawled rooms applies: rooms whose latest event predates the window are skipped |
+| Room cache (`crawl::room_cache`) | Shared: rooms unchanged since the last crawl of the window come from the IndexedDB state store; the others are re-read, from the IndexedDB event cache for events fetched before |
 | Render | Shared `render::html` (shown in a sandboxed iframe), `render::md` and `render::card` (share card download), in full mode; `render_report` in `web/src/lib.rs` |
 | `status`, `reset`, multi-account | Not yet |
 | SDK logs (`sdk_logs/sdk.log`) | None: no tracing subscriber is installed. Panics go to the console |
@@ -232,8 +233,9 @@ failed login. A restore error deletes nothing.
    the stats JSON is the same aggregate-only document as the CLI's, shown and
    downloadable locally (blob URLs).
 5. **Polite client**: the same pagination, `MAX_CONCURRENCY` and SDK backoff.
-   Without the crawl DB, rooms are re-read each run, but from the persistent
-   event cache; the network only fills gaps. Crawls run only on a click.
+   Rooms unchanged since the last crawl of the window come from the room
+   cache; the others are re-read from the persistent event cache, and the
+   network only fills gaps. Crawls run only on a click.
 6. **Only the homeserver**: no analytics, fonts, CDNs or remote images; the CSP
    enforces it. The site's own files come from GitHub Pages. With OAuth, the
    browser also talks to the authorization server the homeserver advertises
@@ -316,7 +318,7 @@ Password-only server:
 2. If asked, verify, once with the recovery key and, on another login, with
    emojis (as above). The device then shows as verified in Element.
 3. Crawl a short window (a day or a week), then a longer one. A second crawl of
-   the same window should send few requests. If the server issues refresh
+   the same window should send few requests and skip the unchanged rooms. If the server issues refresh
    tokens, `refresh_token` in `matrix-year-session` is set and changes after a
    refresh.
 4. Log out: the `matrix-year-web` device disappears from Element's session

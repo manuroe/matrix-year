@@ -108,6 +108,7 @@ where
         other_messages: 0,
         threads: HashMap::new(),
         fun: FunCounters::default(),
+        undecrypted: 0,
     };
 
     let mut processor = EventProcessor {
@@ -261,6 +262,7 @@ impl EventProcessor<'_> {
                         (!edit, edit)
                     }
                     AnySyncMessageLikeEvent::RoomEncrypted(e) => {
+                        stats.undecrypted += 1;
                         match e.as_original().map(|o| &o.content.relates_to) {
                             Some(Some(encrypted::Relation::Replacement(_))) => (false, true),
                             Some(Some(encrypted::Relation::Annotation(_))) => (false, false),
