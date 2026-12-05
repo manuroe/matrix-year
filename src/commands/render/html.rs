@@ -1,4 +1,4 @@
-use super::md::{format_number, fun_facts, scope_label, scope_phrase};
+use super::md::{finer, format_number, fun_facts, scope_label, scope_phrase};
 use crate::stats::*;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -133,7 +133,7 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
         render_threads(&mut out, threads);
     }
     if let Some(ref fun) = stats.fun {
-        render_fun(&mut out, fun);
+        render_fun(&mut out, fun, &stats.scope.kind);
     }
 
     out.push_str(&format!(
@@ -500,9 +500,13 @@ fn render_reactions(out: &mut String, reactions: &Reactions, full: bool) {
 
 fn render_activity(out: &mut String, activity: &Activity, scope: &Scope, summary: &Summary) {
     chapter(out, "Activity");
-    render_peaks(out, summary);
+    render_peaks(out, summary, &scope.kind);
 
-    if let Some(ref by_year) = activity.by_year {
+    if let Some(by_year) = activity
+        .by_year
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Year, &scope.kind))
+    {
         let mut years: Vec<_> = by_year.iter().map(|(y, n)| (y.clone(), *n)).collect();
         years.sort();
         bar_chart(out, "By year", &years);
@@ -546,7 +550,11 @@ fn render_activity(out: &mut String, activity: &Activity, scope: &Scope, summary
         }
     }
 
-    if let Some(ref by_weekday) = activity.by_weekday {
+    if let Some(by_weekday) = activity
+        .by_weekday
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Day, &scope.kind))
+    {
         let bars: Vec<_> = WEEKDAYS
             .iter()
             .map(|d| (d.to_string(), bucket(by_weekday, d)))
@@ -560,25 +568,37 @@ fn render_activity(out: &mut String, activity: &Activity, scope: &Scope, summary
     out.push_str("</section>\n");
 }
 
-fn render_peaks(out: &mut String, summary: &Summary) {
+fn render_peaks(out: &mut String, summary: &Summary, scope: &ScopeKind) {
     let Some(ref peaks) = summary.peaks else {
         return;
     };
     let mut items = Vec::new();
-    if let Some(ref year) = peaks.year {
+    if let Some(year) = peaks
+        .year
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Year, scope))
+    {
         items.push((year.year.clone(), "Peak year".to_string(), year.messages));
     }
-    if let Some(ref month) = peaks.month {
+    if let Some(month) = peaks
+        .month
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Month, scope))
+    {
         items.push((
             month.month.clone(),
             "Peak month".to_string(),
             month.messages,
         ));
     }
-    if let Some(ref week) = peaks.week {
+    if let Some(week) = peaks
+        .week
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Week, scope))
+    {
         items.push((week.week.clone(), "Peak week".to_string(), week.messages));
     }
-    if let Some(ref day) = peaks.day {
+    if let Some(day) = peaks.day.as_ref().filter(|_| finer(ScopeKind::Day, scope)) {
         items.push((day.day.clone(), "Peak day".to_string(), day.messages));
     }
     if let Some(ref hour) = peaks.hour {
@@ -664,8 +684,8 @@ fn render_threads(out: &mut String, threads: &Threads) {
     out.push_str("</section>\n");
 }
 
-fn render_fun(out: &mut String, fun: &Fun) {
-    let facts = fun_facts(fun);
+fn render_fun(out: &mut String, fun: &Fun, scope: &ScopeKind) {
+    let facts = fun_facts(fun, scope);
     if facts.is_empty() {
         return;
     }
@@ -814,7 +834,7 @@ mod tests {
     #[test]
     fn renders_fun_section() {
         let mut out = String::new();
-        render_fun(&mut out, &Fun::default());
+        render_fun(&mut out, &Fun::default(), &ScopeKind::Year);
         assert_eq!(out, "");
 
         let fun = Fun {
@@ -822,7 +842,7 @@ mod tests {
             favorite_reaction: Some("<3".into()),
             ..Default::default()
         };
-        render_fun(&mut out, &fun);
+        render_fun(&mut out, &fun, &ScopeKind::Year);
         assert_eq!(
             out,
             "<section>\n<h2>Fun Facts</h2>\n<dl class=\"facts\">\n\
@@ -860,6 +880,47 @@ mod tests {
             };
             assert_eq!(period_intro(&scope), intro);
         }
+    }
+
+    #[test]
+    fn breakdowns_finer_than_the_scope_only() {
+        let mut stats = stats_with(serde_json::json!({
+            "activity": { "by_year": { "2026": 3 }, "by_weekday": { "Mon": 3 } },
+            "summary": { "messages_sent": 3, "active_rooms": 1, "peaks": {
+                "year": { "year": "2026", "messages": 3 },
+                "month": { "month": "2026-03", "messages": 3 },
+                "day": { "day": "2026-03-02", "messages": 3 }
+            }}
+        }));
+        let shown = |stats: &Stats| {
+            let html = render(stats, true).unwrap();
+            [
+                "By year",
+                "Peak year",
+                "Peak month",
+                "Peak day",
+                "By weekday",
+            ]
+            .into_iter()
+            .filter(|s| html.contains(s))
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&stats), ["Peak month", "Peak day", "By weekday"]);
+        stats.scope.kind = ScopeKind::Life;
+        assert_eq!(
+            shown(&stats),
+            [
+                "By year",
+                "Peak year",
+                "Peak month",
+                "Peak day",
+                "By weekday"
+            ]
+        );
+        stats.scope.kind = ScopeKind::Month;
+        assert_eq!(shown(&stats), ["Peak day", "By weekday"]);
+        stats.scope.kind = ScopeKind::Day;
+        assert!(shown(&stats).is_empty());
     }
 
     #[test]

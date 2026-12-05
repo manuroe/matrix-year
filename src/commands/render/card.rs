@@ -1,5 +1,5 @@
 use super::html::{busiest_hour, esc, WEEKDAYS};
-use super::md::{format_number, scope_label};
+use super::md::{finer, format_number, scope_label};
 use crate::stats::*;
 use anyhow::Result;
 use std::collections::HashMap;
@@ -97,12 +97,15 @@ fn kpis(stats: &Stats) -> Vec<(String, &'static str)> {
         .filter(|e| e.chars().count() <= 8);
     let by_hour = stats.activity.as_ref().and_then(|a| a.by_hour.as_ref());
     let days = |n: i32| format!("{} day{}", format_number(n), if n == 1 { "" } else { "s" });
+    // A day report has one day: no day counts.
+    let days_apart = finer(ScopeKind::Day, &stats.scope.kind);
 
     let candidates = [
         Some((format_number(stats.summary.messages_sent), "messages")),
         stats
             .coverage
             .days_active
+            .filter(|_| days_apart)
             .map(|n| (format_number(n), "active days")),
         Some((format_number(stats.summary.active_rooms), "active rooms")),
         by_hour
@@ -110,6 +113,7 @@ fn kpis(stats: &Stats) -> Vec<(String, &'static str)> {
             .map(|h| (format!("{h:02}:00"), "favorite hour")),
         top_reaction.map(|e| (e, "top reaction")),
         fun.and_then(|f| f.longest_streak_days)
+            .filter(|_| days_apart)
             .map(|n| (days(n), "longest streak")),
         reactions
             .and_then(|r| r.total)

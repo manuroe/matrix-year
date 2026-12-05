@@ -1,6 +1,19 @@
 use crate::stats::*;
 use anyhow::Result;
 
+/// Whether a breakdown by `unit` says something in a `scope` report: only units
+/// finer than the scope do (a month report has one month, a day one weekday).
+pub(super) fn finer(unit: ScopeKind, scope: &ScopeKind) -> bool {
+    let rank = |k: &ScopeKind| match k {
+        ScopeKind::Life => 0,
+        ScopeKind::Year => 1,
+        ScopeKind::Month => 2,
+        ScopeKind::Week => 3,
+        ScopeKind::Day => 4,
+    };
+    rank(&unit) > rank(scope)
+}
+
 /// Render stats to Markdown following md_report_layout.md.
 /// `full` adds the extended stats (stats_spec §7, Render modes).
 pub fn render(stats: &Stats, full: bool) -> Result<String> {
@@ -51,7 +64,7 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
 
     // 8. Fun
     if let Some(ref fun) = stats.fun {
-        render_fun(&mut output, fun);
+        render_fun(&mut output, fun, &stats.scope.kind);
     }
 
     Ok(output)
@@ -149,11 +162,15 @@ fn render_summary(
     }
 }
 
-fn render_peak_activity(output: &mut String, summary: &Summary) {
+fn render_peak_activity(output: &mut String, summary: &Summary, scope: &ScopeKind) {
     let mut lines: Vec<String> = Vec::new();
 
     if let Some(peaks) = summary.peaks.as_ref() {
-        if let Some(ref year) = peaks.year {
+        if let Some(year) = peaks
+            .year
+            .as_ref()
+            .filter(|_| finer(ScopeKind::Year, scope))
+        {
             lines.push(format!(
                 "- 🗓️ **Peak year:** {} ({} messages)",
                 year.year,
@@ -161,7 +178,11 @@ fn render_peak_activity(output: &mut String, summary: &Summary) {
             ));
         }
 
-        if let Some(ref month) = peaks.month {
+        if let Some(month) = peaks
+            .month
+            .as_ref()
+            .filter(|_| finer(ScopeKind::Month, scope))
+        {
             lines.push(format!(
                 "- 📆 **Peak month:** {} ({} messages)",
                 month.month,
@@ -169,7 +190,11 @@ fn render_peak_activity(output: &mut String, summary: &Summary) {
             ));
         }
 
-        if let Some(ref week) = peaks.week {
+        if let Some(week) = peaks
+            .week
+            .as_ref()
+            .filter(|_| finer(ScopeKind::Week, scope))
+        {
             lines.push(format!(
                 "- 📅 **Peak week:** {} ({} messages)",
                 week.week,
@@ -177,7 +202,7 @@ fn render_peak_activity(output: &mut String, summary: &Summary) {
             ));
         }
 
-        if let Some(ref day) = peaks.day {
+        if let Some(day) = peaks.day.as_ref().filter(|_| finer(ScopeKind::Day, scope)) {
             lines.push(format!(
                 "- 📍 **Peak day:** {} ({} messages)",
                 day.day,
@@ -216,10 +241,14 @@ fn render_activity(output: &mut String, activity: &Activity, scope: &Scope, summ
     output.push_str("### 📈 Activity\n");
 
     // Peaks come first inside Activity
-    render_peak_activity(output, summary);
+    render_peak_activity(output, summary, &scope.kind);
 
     // By year (life scope)
-    if let Some(ref by_year) = activity.by_year {
+    if let Some(by_year) = activity
+        .by_year
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Year, &scope.kind))
+    {
         output.push_str("#### 📆 By year\n");
         output.push_str("| Year | Messages |\n");
         output.push_str("| ---- | -------- |\n");
@@ -319,7 +348,11 @@ fn render_activity(output: &mut String, activity: &Activity, scope: &Scope, summ
     }
 
     // By weekday - horizontal display
-    if let Some(ref by_weekday) = activity.by_weekday {
+    if let Some(by_weekday) = activity
+        .by_weekday
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Day, &scope.kind))
+    {
         output.push_str("#### 📅 By weekday\n");
         output.push_str("| Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n");
         output.push_str("| --- | --- | --- | --- | --- | --- | --- |\n");
@@ -565,17 +598,35 @@ fn render_threads(output: &mut String, threads: &Threads) {
 }
 
 /// Fun facts present in `fun`, as (emoji, label, value). Shared with the html renderer.
-pub(super) fn fun_facts(fun: &Fun) -> Vec<(&'static str, &'static str, String)> {
+pub(super) fn fun_facts(fun: &Fun, scope: &ScopeKind) -> Vec<(&'static str, &'static str, String)> {
     let count = |n: Option<i32>, what: &str| n.map(|n| format!("{} {what}", format_number(n)));
     let percent = |f: Option<f64>| f.map(|f| format!("{:.0}%", f * 100.0));
     let days = |n: Option<i32>| {
         n.map(|n| format!("{} day{}", format_number(n), if n == 1 { "" } else { "s" }))
     };
+    // Streaks, breaks and weekdays need more than one day.
+    let days_apart = finer(ScopeKind::Day, scope);
     let lines = [
-        ("🔥", "Longest streak", days(fun.longest_streak_days)),
-        ("🏝️", "Longest break", days(fun.longest_break_days)),
-        ("📅", "Favorite weekday", fun.favorite_weekday.clone()),
-        ("🛋️", "Weekend messages", percent(fun.weekend_share)),
+        (
+            "🔥",
+            "Longest streak",
+            days(fun.longest_streak_days).filter(|_| days_apart),
+        ),
+        (
+            "🏝️",
+            "Longest break",
+            days(fun.longest_break_days).filter(|_| days_apart),
+        ),
+        (
+            "📅",
+            "Favorite weekday",
+            fun.favorite_weekday.clone().filter(|_| days_apart),
+        ),
+        (
+            "🛋️",
+            "Weekend messages",
+            percent(fun.weekend_share).filter(|_| days_apart),
+        ),
         (
             "🦉",
             "Night owl (00:00–05:59)",
@@ -612,8 +663,8 @@ pub(super) fn fun_facts(fun: &Fun) -> Vec<(&'static str, &'static str, String)> 
         .collect()
 }
 
-fn render_fun(output: &mut String, fun: &Fun) {
-    let facts = fun_facts(fun);
+fn render_fun(output: &mut String, fun: &Fun, scope: &ScopeKind) {
+    let facts = fun_facts(fun, scope);
     if facts.is_empty() {
         return;
     }
@@ -683,7 +734,7 @@ mod tests {
     #[test]
     fn render_fun_skips_missing_fields() {
         let mut output = String::new();
-        render_fun(&mut output, &Fun::default());
+        render_fun(&mut output, &Fun::default(), &ScopeKind::Year);
         assert_eq!(output, "");
 
         let fun = Fun {
@@ -691,7 +742,7 @@ mod tests {
             weekend_share: Some(0.25),
             ..Default::default()
         };
-        render_fun(&mut output, &fun);
+        render_fun(&mut output, &fun, &ScopeKind::Year);
         assert_eq!(
             output,
             "### 🎪 Fun Facts\n- 🔥 **Longest streak:** 1 day\n- 🛋️ **Weekend messages:** 25%\n\n"
