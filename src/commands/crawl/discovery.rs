@@ -80,6 +80,7 @@ pub async fn setup_account(
 pub async fn fetch_room_list_via_sliding_sync(
     client: &matrix_sdk::Client,
 ) -> Result<Vec<RoomInfo>> {
+    use matrix_sdk::ruma::api::error::ErrorKind;
     use matrix_sdk::sliding_sync::{SlidingSyncList, SlidingSyncListLoadingState, SlidingSyncMode};
 
     // Prepare a list builder in growing mode with a reasonable batch size.
@@ -102,12 +103,15 @@ pub async fn fetch_room_list_via_sliding_sync(
     // device's one-time keys topped up (otherwise new messages stay undecryptable);
     // account data delivers `m.direct`, which `Room::compute_is_dm()` needs.
     // This is the process's only E2EE sliding sync, as the SDK requires.
-    // No `share_pos()`: it persists `pos` in the crypto store, so a run after
-    // `my reset` (which keeps that store) got only changes since the previous
-    // run and found no rooms. A fresh session per crawl returns the whole list.
-    let sliding = client
-        .sliding_sync("my-all")
-        .anyhow()?
+    // `share_pos()` resumes from the previous run's `pos` (in the crypto
+    // store), so the server sends only what changed. Only when the state store
+    // knows rooms: after `my reset` (which keeps the crypto store) it is empty,
+    // and changes alone would find no rooms.
+    let mut builder = client.sliding_sync("my-all").anyhow()?;
+    if !client.joined_rooms().is_empty() {
+        builder = builder.share_pos();
+    }
+    let sliding = builder
         .add_cached_list(list_builder)
         .await
         .anyhow()?
@@ -128,8 +132,8 @@ pub async fn fetch_room_list_via_sliding_sync(
         .await
         .context("Sliding sync list missing")?;
 
-    let sync_stream = sliding.sync();
-    futures_util::pin_mut!(sync_stream);
+    let mut sync_stream = Box::pin(sliding.sync());
+    let mut restarted = false;
 
     // Hidden automatically when stderr is not a terminal.
     #[cfg(not(target_family = "wasm"))]
@@ -138,7 +142,16 @@ pub async fn fetch_room_list_via_sliding_sync(
     spinner.enable_steady_tick(std::time::Duration::from_millis(100));
 
     while let Some(result) = sync_stream.next().await {
-        result.anyhow().context("Room list sync failed")?;
+        match result {
+            // The server dropped the stored `pos`: the SDK reset it and ended
+            // the stream. Start over once, as a fresh session.
+            Err(e) if !restarted && e.client_api_error_kind() == Some(&ErrorKind::UnknownPos) => {
+                restarted = true;
+                sync_stream = Box::pin(sliding.sync());
+                continue;
+            }
+            result => result.anyhow().context("Room list sync failed")?,
+        };
         if matches!(list.state(), SlidingSyncListLoadingState::FullyLoaded) {
             break;
         }
