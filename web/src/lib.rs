@@ -109,6 +109,21 @@ impl Session {
         recover(&self.client, &recovery_key).await.map_err(js_err)
     }
 
+    /// Verifies this device with emojis, with one of the user's other
+    /// devices, like `my login`. `on_emojis(emojis)` gets 7 `[symbol,
+    /// description]` pairs and returns a Promise of whether they match;
+    /// `cancelled` is a Promise that resolves when the user cancels. Resolves
+    /// to true once verified, false when cancelled or the emojis differ.
+    pub async fn verify_with_emoji(
+        &self,
+        on_emojis: js_sys::Function,
+        cancelled: js_sys::Promise,
+    ) -> Result<bool, JsError> {
+        verify_with_emoji(&self.client, &on_emojis, cancelled)
+            .await
+            .map_err(js_err)
+    }
+
     /// Crawls the window and returns its stats JSON. `on_progress(done, total,
     /// message)` is called after each room.
     pub async fn crawl(
@@ -431,6 +446,50 @@ async fn recover(client: &Client, recovery_key: &str) -> Result<()> {
         .anyhow()
         .context("Failed to unlock secret storage. Please check your recovery key.")?;
     my::sdk::sync_encryption_state(client).await
+}
+
+/// Same request as `commands::login::maybe_verify_device`: to the user's own
+/// identity, so to all their devices; the first to accept wins. Only this app
+/// sends requests: incoming ones are never accepted (golden rule 2).
+async fn verify_with_emoji(
+    client: &Client,
+    on_emojis: &js_sys::Function,
+    cancelled: js_sys::Promise,
+) -> Result<bool> {
+    use matrix_sdk::ruma::events::key::verification::VerificationMethod;
+    use wasm_bindgen_futures::JsFuture;
+
+    let user_id = client.user_id().context("Not logged in")?;
+    let identity = client
+        .encryption()
+        .get_user_identity(user_id)
+        .await
+        .anyhow()
+        .context("failed to get user identity")?
+        .context("No cross-signing identity found. Use the recovery key instead.")?;
+    let request = identity
+        .request_verification_with_methods(vec![VerificationMethod::SasV1])
+        .await
+        .anyhow()
+        .context("failed to request verification")?;
+
+    let compare = |emojis: [matrix_sdk::encryption::verification::Emoji; 7]| async move {
+        let pairs: js_sys::Array = emojis
+            .iter()
+            .map(|e| js_sys::Array::of2(&e.symbol.into(), &e.description.into()))
+            .collect();
+        let answer = on_emojis
+            .call1(&JsValue::NULL, &pairs)
+            .map_err(|e| anyhow!("{e:?}"))?;
+        let answer = JsFuture::from(js_sys::Promise::resolve(&answer))
+            .await
+            .map_err(|e| anyhow!("{e:?}"))?;
+        Ok(answer.as_bool() == Some(true))
+    };
+    let cancel = async {
+        let _ = JsFuture::from(cancelled).await;
+    };
+    my::sdk::verify_with_sas(client, request, compare, cancel).await
 }
 
 /// The web counterpart of `commands::crawl::crawl_account`.

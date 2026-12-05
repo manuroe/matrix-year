@@ -169,6 +169,51 @@ $("verify").addEventListener("submit", (ev) => {
   });
 });
 
+// Emoji (SAS) verification: this app sends the request to the user's other
+// devices; one of them accepts it and shows the same 7 emojis.
+$("verify-emoji").addEventListener("click", () => {
+  run(async () => {
+    $("verify").hidden = true;
+    $("sas").hidden = false;
+    status("Accept the verification request on one of your other devices…");
+    const cancelled = new Promise((resolve) => ($("sas-cancel").onclick = () => resolve()));
+    let verified = false;
+    try {
+      verified = await session.verify_with_emoji(compareEmojis, cancelled);
+      status(verified ? "✓ Device verified" : "Emoji verification cancelled");
+    } finally {
+      $("sas").hidden = true;
+      $("sas-match").hidden = $("sas-mismatch").hidden = true;
+      $("sas-emojis").replaceChildren();
+      if (verified) showAccount();
+      else $("verify").hidden = false;
+    }
+  });
+});
+
+// Shows the 7 [symbol, description] pairs; resolves to whether the user says
+// they match the other device's.
+function compareEmojis(emojis) {
+  $("sas-emojis").replaceChildren(
+    ...emojis.map(([symbol, description]) => {
+      const li = document.createElement("li");
+      li.textContent = `${symbol} ${description}`;
+      return li;
+    }),
+  );
+  status("Do these emojis match the ones on your other device, in the same order?");
+  $("sas-match").hidden = $("sas-mismatch").hidden = false;
+  return new Promise((resolve) => {
+    const answer = (match) => () => {
+      $("sas-match").hidden = $("sas-mismatch").hidden = true;
+      if (match) status("Waiting for the other device to confirm…");
+      resolve(match);
+    };
+    $("sas-match").onclick = answer(true);
+    $("sas-mismatch").onclick = answer(false);
+  });
+}
+
 $("skip").addEventListener("click", () => {
   status("⚠ This device stays unverified: other clients may flag it, and encrypted history may not decrypt. Log out and in again to verify it.");
   showAccount();

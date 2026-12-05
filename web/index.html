@@ -38,8 +38,15 @@
         <p>Your account has cross-signing enabled. This new device must be verified to decrypt your history.</p>
         <label>Recovery key <input name="key" type="password" required autocomplete="off"></label>
         <button>Verify</button>
+        <button type="button" id="verify-emoji">Verify with emojis, with one of your other devices</button>
         <button type="button" id="skip">Skip verification</button>
       </form>
+      <div id="sas" hidden>
+        <ol id="sas-emojis"></ol>
+        <button type="button" id="sas-match" class="live" hidden>They match</button>
+        <button type="button" id="sas-mismatch" class="live" hidden>They don't match</button>
+        <button type="button" id="sas-cancel" class="live">Cancel</button>
+      </div>
       <div id="session" hidden>
         <p>Logged in as <strong id="user-id"></strong> <button type="button" id="logout">Log out</button></p>
         <form id="crawl">

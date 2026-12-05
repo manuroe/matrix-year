@@ -68,5 +68,7 @@ disallowed-methods = [
     { path = "matrix_sdk::encryption::secret_storage::SecretStorage::create_secret_store", reason = "never touch the user's E2EE setup" },
     { path = "matrix_sdk::encryption::secret_storage::SecretStore::export_secrets", reason = "never touch the user's E2EE setup" },
     { path = "matrix_sdk::encryption::Encryption::dehydrated_devices", reason = "creates or rotates devices" },
+    { path = "matrix_sdk::encryption::verification::VerificationRequest::accept", reason = "never accept incoming verification requests: `my` only sends them" },
+    { path = "matrix_sdk::encryption::verification::VerificationRequest::accept_with_methods", reason = "never accept incoming verification requests: `my` only sends them" },
     { path = "matrix_sdk::authentication::oauth::OAuth::grant_login_with_qr_code", reason = "logs in another device and hands it this device's secrets" },
 ]
