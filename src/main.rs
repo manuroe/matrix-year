@@ -38,6 +38,7 @@ Examples:
     my 2026                          # Crawl + render year 2026
     my 2026 --output reports         # With custom output directory
     my 2026 --formats md,html --full # Both formats, extended stats too
+    my 2026 --formats card           # Shareable SVG card, counts only
     my crawl 2026-03 --user-id @me:example.org
     my render --stats examples/stats/example-stats.json
 
@@ -52,7 +53,9 @@ Usage:
 
 Options:
     --stats <path>       Path to stats JSON file (required)
-    --formats <list>     Comma-separated formats: md (default), html
+    --formats <list>     Comma-separated formats: md (default), html, card
+                         (card: shareable 1080x1920 SVG with counts only,
+                         no room names or user ID)
     --output <dir>       Output directory (default: current directory)
     --full               Also render extended stats: DM/public/private room
                          counts, messages by room type, most reacted
@@ -61,6 +64,7 @@ Options:
 Examples:
     my render --stats examples/stats/example-stats.json
     my render --stats examples/stats/example-stats.json --formats md,html
+    my render --stats examples/stats/example-stats.json --formats card
     my render --stats examples/stats/example-stats.json --full
     my render --stats stats.json --output reports";
 
@@ -114,12 +118,12 @@ enum Commands {
         #[arg(long)]
         user_id: Option<String>,
     },
-    /// Render reports from stats files (md, html)
+    /// Render reports from stats files (md, html, card)
     Render {
         /// Path to JSON stats file
         #[arg(long)]
         stats: PathBuf,
-        /// Comma-separated formats: md (default), html.
+        /// Comma-separated formats: md (default), html, card.
         #[arg(long, default_value = "")]
         formats: String,
         /// Output directory (defaults to current directory)
@@ -142,7 +146,7 @@ struct WindowArgs {
     /// Matrix user id (optional). If omitted, prompts for selection.
     #[arg(long)]
     user_id: Option<String>,
-    /// Comma-separated formats: md (default), html.
+    /// Comma-separated formats: md (default), html, card.
     #[arg(long, default_value = "")]
     formats: String,
     /// Output directory (defaults to current directory).
@@ -339,15 +343,16 @@ fn render_stats(
     };
 
     for format in formats {
-        let report = match format {
-            "md" => commands::render::md::render(stats, full)?,
-            "html" => commands::render::html::render(stats, full)?,
+        let (report, extension) = match format {
+            "md" => (commands::render::md::render(stats, full)?, "md"),
+            "html" => (commands::render::html::render(stats, full)?, "html"),
+            "card" => (commands::render::card::render(stats, full)?, "svg"),
             _ => {
                 eprintln!("⚠ Unknown format '{}', skipped", format);
                 continue;
             }
         };
-        let output_path = output_dir.join(default_filename(stats, format));
+        let output_path = output_dir.join(default_filename(stats, extension));
         std::fs::write(&output_path, report)
             .with_context(|| format!("Failed to write report: {}", output_path.display()))?;
         println!("📄 Report: {}", output_path.display());

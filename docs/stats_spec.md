@@ -444,6 +444,8 @@ Renderers support two modes. The stats file is the same in both; the mode only c
 
 Every other field is core. Summary, Rooms, Reactions and Created Rooms in §4 mark these fields; this list is authoritative.
 
+The `card` renderer (a shareable summary SVG) shows a few core counts only and no names, room names or user ID, so both modes give the same card.
+
 ---
 
 ## 8. Agent Guidelines

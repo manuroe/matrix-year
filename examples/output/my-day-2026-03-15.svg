@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>My day on Matrix: 58 messages, 1 active days, 3 active rooms, 10:00 favorite hour, 😊 top reaction, 1 day longest streak</title>
+<defs>
+<radialGradient id="tl" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1150"><stop offset="0" stop-color="#7b2ff7"/><stop offset="1" stop-color="#7b2ff7" stop-opacity="0"/></radialGradient>
+<radialGradient id="br" gradientUnits="userSpaceOnUse" cx="1080" cy="1920" r="1150"><stop offset="0" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#2a0b45"/>
+<rect width="1080" height="1920" fill="url(#tl)"/>
+<rect width="1080" height="1920" fill="url(#br)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX · DAY 2026-03-15</text>
+<text font-size="128" font-weight="800" letter-spacing="-4"><tspan x="72" y="340">My day,</tspan><tspan x="72" y="470">wrapped.</tspan></text>
+<rect x="72" y="580" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="692" font-size="80" font-weight="800">58</text><text x="112" y="745" font-size="34" fill-opacity=".8">messages</text>
+<rect x="552" y="580" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="692" font-size="80" font-weight="800">1</text><text x="592" y="745" font-size="34" fill-opacity=".8">active days</text>
+<rect x="72" y="804" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="916" font-size="80" font-weight="800">3</text><text x="112" y="969" font-size="34" fill-opacity=".8">active rooms</text>
+<rect x="552" y="804" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="916" font-size="80" font-weight="800">10:00</text><text x="592" y="969" font-size="34" fill-opacity=".8">favorite hour</text>
+<rect x="72" y="1028" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="1140" font-size="80" font-weight="800">😊</text><text x="112" y="1193" font-size="34" fill-opacity=".8">top reaction</text>
+<rect x="552" y="1028" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="1140" font-size="80" font-weight="800">1 day</text><text x="592" y="1193" font-size="34" fill-opacity=".8">longest streak</text>
+<text x="72" y="1320" font-size="34" fill-opacity=".8">Messages by hour</text>
+<rect x="77.8" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="116.8" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="155.8" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="194.8" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="233.8" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="272.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="311.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="350.9" y="1580.0" width="27.3" height="120.0" rx="8.0" fill-opacity=".38"/>
+<rect x="389.9" y="1520.0" width="27.3" height="180.0" rx="8.0" fill-opacity=".38"/>
+<rect x="428.9" y="1460.0" width="27.3" height="240.0" rx="8.0" fill-opacity=".38"/>
+<rect x="467.9" y="1400.0" width="27.3" height="300.0" rx="8.0" fill-opacity="1"/>
+<text x="481.5" y="1386.0" font-size="32" font-weight="700" text-anchor="middle">10</text>
+<rect x="506.9" y="1460.0" width="27.3" height="240.0" rx="8.0" fill-opacity=".38"/>
+<rect x="545.9" y="1580.0" width="27.3" height="120.0" rx="8.0" fill-opacity=".38"/>
+<rect x="584.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="623.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="662.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="701.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="740.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<rect x="779.9" y="1520.0" width="27.3" height="180.0" rx="8.0" fill-opacity=".38"/>
+<rect x="818.9" y="1460.0" width="27.3" height="240.0" rx="8.0" fill-opacity=".38"/>
+<rect x="857.9" y="1400.0" width="27.3" height="300.0" rx="8.0" fill-opacity="1"/>
+<rect x="896.9" y="1520.0" width="27.3" height="180.0" rx="8.0" fill-opacity=".38"/>
+<rect x="935.9" y="1580.0" width="27.3" height="120.0" rx="8.0" fill-opacity=".38"/>
+<rect x="974.9" y="1696.0" width="27.3" height="4.0" rx="8.0" fill-opacity=".38"/>
+<text x="72" y="1840" font-size="30" fill-opacity=".7">Made with matrix-year</text>
+</svg>

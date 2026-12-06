@@ -8,6 +8,7 @@ From your Matrix account, `my` generates:
 
 - 📄 **Markdown report**
 - 🌐 **HTML report** (one self-contained page with charts: `--formats md,html`)
+- 🖼️ **Share card** (one 1080×1920 SVG with counts only, safe to post: `--formats card`)
 - 📊 **JSON stats**
 
 GIF recaps are planned.

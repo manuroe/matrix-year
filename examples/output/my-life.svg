@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>My life on Matrix: 24,832 messages, 980 active days, 24 active rooms, 21:00 favorite hour, 😂 top reaction, 48 days longest streak</title>
+<defs>
+<radialGradient id="tl" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1150"><stop offset="0" stop-color="#7b2ff7"/><stop offset="1" stop-color="#7b2ff7" stop-opacity="0"/></radialGradient>
+<radialGradient id="br" gradientUnits="userSpaceOnUse" cx="1080" cy="1920" r="1150"><stop offset="0" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#2a0b45"/>
+<rect width="1080" height="1920" fill="url(#tl)"/>
+<rect width="1080" height="1920" fill="url(#br)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX · LIFE-TO-DATE</text>
+<text font-size="128" font-weight="800" letter-spacing="-4"><tspan x="72" y="340">My life,</tspan><tspan x="72" y="470">wrapped.</tspan></text>
+<rect x="72" y="580" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="692" font-size="80" font-weight="800">24,832</text><text x="112" y="745" font-size="34" fill-opacity=".8">messages</text>
+<rect x="552" y="580" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="692" font-size="80" font-weight="800">980</text><text x="592" y="745" font-size="34" fill-opacity=".8">active days</text>
+<rect x="72" y="804" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="916" font-size="80" font-weight="800">24</text><text x="112" y="969" font-size="34" fill-opacity=".8">active rooms</text>
+<rect x="552" y="804" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="916" font-size="80" font-weight="800">21:00</text><text x="592" y="969" font-size="34" fill-opacity=".8">favorite hour</text>
+<rect x="72" y="1028" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="1140" font-size="80" font-weight="800">😂</text><text x="112" y="1193" font-size="34" fill-opacity=".8">top reaction</text>
+<rect x="552" y="1028" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="1140" font-size="80" font-weight="800">48 days</text><text x="592" y="1193" font-size="34" fill-opacity=".8">longest streak</text>
+<text x="72" y="1320" font-size="34" fill-opacity=".8">Messages by month</text>
+<rect x="83.7" y="1486.7" width="54.6" height="213.3" rx="8.0" fill-opacity=".38"/>
+<rect x="161.7" y="1493.8" width="54.6" height="206.2" rx="8.0" fill-opacity=".38"/>
+<rect x="239.7" y="1453.9" width="54.6" height="246.1" rx="8.0" fill-opacity=".38"/>
+<rect x="317.7" y="1478.5" width="54.6" height="221.5" rx="8.0" fill-opacity=".38"/>
+<rect x="395.7" y="1463.3" width="54.6" height="236.7" rx="8.0" fill-opacity=".38"/>
+<rect x="473.7" y="1460.7" width="54.6" height="239.3" rx="8.0" fill-opacity=".38"/>
+<rect x="551.7" y="1444.5" width="54.6" height="255.5" rx="8.0" fill-opacity=".38"/>
+<rect x="629.7" y="1446.9" width="54.6" height="253.1" rx="8.0" fill-opacity=".38"/>
+<rect x="707.7" y="1430.5" width="54.6" height="269.5" rx="8.0" fill-opacity=".38"/>
+<rect x="785.7" y="1400.0" width="54.6" height="300.0" rx="8.0" fill-opacity="1"/>
+<text x="813.0" y="1386.0" font-size="32" font-weight="700" text-anchor="middle">2,560</text>
+<rect x="863.7" y="1416.4" width="54.6" height="283.6" rx="8.0" fill-opacity=".38"/>
+<rect x="941.7" y="1468.0" width="54.6" height="232.0" rx="8.0" fill-opacity=".38"/>
+<text x="72" y="1840" font-size="30" fill-opacity=".7">Made with matrix-year</text>
+</svg>
