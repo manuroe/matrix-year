@@ -397,7 +397,7 @@ fn build_activity_section(
             None
         },
         by_day: if !temporal.by_day.is_empty() {
-            Some(temporal.by_day)
+            Some(day_of_month(&temporal.by_day))
         } else {
             None
         },
@@ -655,26 +655,23 @@ fn compute_coverage_bounds(
     coverage: &CoverageBounds,
     window_scope: &WindowScope,
 ) -> Result<(String, String, Option<i32>)> {
-    let (coverage_from, coverage_to) =
-        if let (Some(oldest), Some(newest)) = (coverage.oldest_ts, coverage.newest_ts) {
-            use chrono::{Local, TimeZone};
-            let from_dt = Local.timestamp_millis_opt(oldest).single();
-            let to_dt = Local.timestamp_millis_opt(newest).single();
-
-            (
-                from_dt
-                    .map(|dt| dt.format("%Y-%m-%d").to_string())
-                    .unwrap_or_else(|| window_scope.from.format("%Y-%m-%d").to_string()),
-                to_dt
-                    .map(|dt| dt.format("%Y-%m-%d").to_string())
-                    .unwrap_or_else(|| window_scope.to.format("%Y-%m-%d").to_string()),
-            )
-        } else {
-            (
-                window_scope.from.format("%Y-%m-%d").to_string(),
-                window_scope.to.format("%Y-%m-%d").to_string(),
-            )
-        };
+    use chrono::{Local, TimeZone};
+    let date = |ts: Option<i64>| {
+        Local
+            .timestamp_millis_opt(ts?)
+            .single()
+            .map(|dt| dt.date_naive())
+    };
+    // Crawled events, within the window: a crawl reads past the window start
+    // to find it, and those older events are not in the stats.
+    let from = date(coverage.oldest_ts)
+        .unwrap_or(window_scope.from)
+        .clamp(window_scope.from, window_scope.to);
+    let to = date(coverage.newest_ts)
+        .unwrap_or(window_scope.to)
+        .clamp(from, window_scope.to);
+    let coverage_from = from.format("%Y-%m-%d").to_string();
+    let coverage_to = to.format("%Y-%m-%d").to_string();
 
     let days_active = if !coverage.active_dates.is_empty() {
         Some(coverage.active_dates.len() as i32)
@@ -683,6 +680,24 @@ fn compute_coverage_bounds(
     };
 
     Ok((coverage_from, coverage_to, days_active))
+}
+
+/// "03" → "March", as stats_spec's `peaks.month`. Unknown keys stay as they are.
+fn month_name(key: &str) -> String {
+    key.parse()
+        .ok()
+        .and_then(|m| chrono::NaiveDate::from_ymd_opt(2000, m, 1))
+        .map_or_else(|| key.to_string(), |d| d.format("%B").to_string())
+}
+
+/// Sums "YYYY-MM-DD" buckets by day of month ("01"–"31"), the spec's `by_day` keys.
+fn day_of_month(by_date: &HashMap<String, i32>) -> HashMap<String, i32> {
+    let mut by_day = HashMap::new();
+    for (date, count) in by_date {
+        let day = date.get(8..10).unwrap_or(date);
+        *by_day.entry(day.to_string()).or_insert(0) += count;
+    }
+    by_day
 }
 
 /// Computes peak activity periods from temporal buckets.
@@ -705,7 +720,7 @@ fn compute_peaks(
         .iter()
         .max_by_key(|(_, &count)| count)
         .map(|(month, &messages)| PeakMonth {
-            month: month.clone(),
+            month: month_name(month),
             messages,
         });
 
@@ -844,10 +859,19 @@ mod tests {
         assert_eq!(stats.summary.private_rooms, Some(1));
         assert_eq!(stats.account.rooms_total, 5);
         assert_eq!(stats.coverage.days_active, Some(2));
+        // The oldest event read is before the window: coverage starts at the window.
+        assert_eq!(stats.coverage.from, "2025-01-01");
 
         // Check activity data exists
         assert!(stats.activity.is_some());
         let activity = stats.activity.unwrap();
+        assert_eq!(
+            activity.by_day,
+            Some(HashMap::from([
+                ("15".to_string(), 5),
+                ("20".to_string(), 5)
+            ]))
+        );
         assert!(activity.by_year.is_some());
         assert!(activity.by_month.is_some());
 
@@ -1118,7 +1142,7 @@ mod tests {
         assert_eq!(peaks.year.as_ref().unwrap().year, "2025");
         assert_eq!(peaks.year.as_ref().unwrap().messages, 150);
 
-        assert_eq!(peaks.month.as_ref().unwrap().month, "03");
+        assert_eq!(peaks.month.as_ref().unwrap().month, "March");
         assert_eq!(peaks.month.as_ref().unwrap().messages, 75);
 
         assert_eq!(peaks.week.as_ref().unwrap().week, "2025-W15");
