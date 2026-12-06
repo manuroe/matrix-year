@@ -72,15 +72,19 @@ user's homeserver               state, crypto, event-cache and media stores
   OAuth 2.0 needed no change: the authorization server's endpoints
   (registration, token, revocation) are `https:` too, and its login page opens
   in a popup, which the CSP does not govern. `oauth-callback.html` has its own,
-  stricter policy (its own script only) and `no-referrer`, as its URL carries
-  the authorization code.
+  stricter policy (its own script and `style.css` only) and `no-referrer`, as
+  its URL carries the authorization code.
 
 ## Login
 
-`Login.start(server, user)` builds the client and asks the homeserver for its
-OAuth 2.0 authorization server metadata (`OAuth::server_metadata`). If it has
-one (MAS), the app logs in with OAuth 2.0; if the endpoint is not implemented,
-with a password as before. Any other error is shown.
+The sign-in form has one field, "User ID or server", as MAS's login page:
+`@alice:example.org`, `example.org` or `https://matrix.example.org`.
+`Login.start(user_or_server)` takes the server from a user ID (anything
+starting with `@`), builds the client and asks the homeserver for its OAuth 2.0
+authorization server metadata (`OAuth::server_metadata`). If it has one (MAS),
+the app logs in with OAuth 2.0; if the endpoint is not implemented, with a
+password. Any other error is shown. The password form shows the user ID read
+only when one was given, else a username field.
 
 ### OAuth 2.0 (MAS)
 
@@ -98,9 +102,11 @@ with a password as before. Any other error is shown.
 3. **Popup + callback page.** The SDK keeps the pending authorization state
    (PKCE verifier, CSRF state) in memory only, so a full-page redirect, which
    reloads the wasm, would lose it. As in Aurora, the login page opens in a
-   popup and the app's page stays loaded. The popup is opened empty during the
-   click (popup blockers allow nothing later), then pointed at the login page
-   once registration is done. The login page redirects the popup to
+   popup and the app's page stays loaded. Right after discovery, still within
+   the sign-in click's user activation (a few seconds), app.js opens the popup
+   empty; if the browser blocks it, the "Open login page" button
+   opens it on its own click. The popup is then pointed at the login page once
+   registration is done. The login page redirects the popup to
    `oauth-callback.html`, whose script (`oauth-callback.js`, no inline script)
    posts its URL on the `BroadcastChannel` `matrix-year-oauth` and closes the
    window. Aurora uses `window.opener.postMessage` and polls `popup.closed`;
@@ -135,7 +141,15 @@ policy, which then shows as a registration error.
   revocation of the access token, after which MAS ends the session and deletes
   the device. Only this app's device or session goes.
 
-## Emoji verification
+## Verification
+
+When the account has cross-signing and this device is not verified, the app
+shows "Confirm your identity", after Element X: "Use another device" (emojis,
+below) or "Enter recovery key" (`Session.recover`), and a small "Skip" link
+(encrypted rooms then count as empty). Element X's "Can't confirm?" identity
+reset is left out (golden rule 2).
+
+### Emoji verification
 
 `Session.verify_with_emoji(on_emojis, cancelled)` mirrors `my login`: it sends
 a verification request to the user's own cross-signing identity with SasV1
@@ -267,17 +281,19 @@ Common steps:
 
 MAS server:
 
-1. Enter the server (or only the full user ID) and the user, click Next: the
-   "Log in with your homeserver" panel shows, not the password form.
-2. Click it: a popup opens MAS's login page, with the user ID prefilled. A
-   registration error here names the policy rule MAS refused (see
+1. Enter the full user ID, click Continue: a popup opens MAS's login page,
+   with the user ID prefilled. If the browser blocked it, the "Open login
+   page" button opens it. Entering only the server also works,
+   without the prefill.
+2. A registration error at this point names the policy rule MAS refused (see
    [Login](#login)); the consent screen names `matrix-year` and links
    `https://github.com/manuroe/matrix-year` (localhost) or the page's
    directory (deployed).
 3. Log in and consent: the popup closes by itself (if MAS cut the opener
-   link, it stays on "Logging in…": close it) and the page says "Logged in".
+   link, it stays on "Logging in…": close it) and the page asks to confirm
+   your identity, or shows the period form.
    Repeat once and click Cancel instead: the status says "Login cancelled".
-4. Verify with emojis: click "Verify with emojis", accept the request in
+4. Verify with emojis: click "Use another device", accept the request in
    Element, compare the 7 emojis, click "They match" in both. Element then
    shows the session as verified. Also try "They don't match" (Element shows
    the verification cancelled) and Cancel before Element accepts (Element's
@@ -295,7 +311,8 @@ MAS server:
 
 Password-only server:
 
-1. Next shows the password form. Log in.
+1. Continue shows the password form: the user ID read only, or a username
+   field when only the server was entered. Log in.
 2. If asked, verify, once with the recovery key and, on another login, with
    emojis (as above). The device then shows as verified in Element.
 3. Crawl a short window (a day or a week), then a longer one. A second crawl of

@@ -12,7 +12,7 @@ function status(text) {
 // Runs a task with the controls disabled, but those of class "live" (cancel
 // buttons); errors go to the status line.
 async function run(task) {
-  const controls = document.querySelectorAll("button:not(.live), input");
+  const controls = document.querySelectorAll("button:not(.live), input, select");
   controls.forEach((c) => (c.disabled = true));
   try {
     await task();
@@ -25,12 +25,16 @@ async function run(task) {
   }
 }
 
-function showAccount() {
-  $("login").hidden = !!session;
-  $("oauth").hidden = true;
-  $("password").hidden = true;
-  $("verify").hidden = true;
-  $("session").hidden = !session;
+// The panels of the home screen; one shows at a time.
+const PANELS = ["login", "oauth", "password", "verify", "recovery", "sas", "session"];
+function show(panel) {
+  for (const p of PANELS) $(p).hidden = p !== panel;
+}
+
+// Shows `panel`, by default the sign-in form or, once logged in, the period form.
+function showAccount(panel) {
+  show(panel ?? (session ? "session" : "login"));
+  $("account").hidden = !session;
   if (session) $("user-id").textContent = session.user_id;
 }
 
@@ -39,7 +43,6 @@ function showReport(statsJson) {
   const md = render_report(statsJson, "md");
   // Sandboxed: the report runs no script and cannot reach this page.
   $("report").srcdoc = html;
-  $("report").hidden = false;
 
   // Same file names as the CLI.
   const { type, key } = JSON.parse(statsJson).scope;
@@ -47,8 +50,17 @@ function showReport(statsJson) {
   download("dl-stats", statsJson, "application/json", `stats-${key}.json`);
   download("dl-html", html, "text/html", `${name}.html`);
   download("dl-md", md, "text/markdown", `${name}.md`);
-  $("downloads").hidden = false;
+  $("report-period").textContent =
+    type === "life" ? "All time" : `${type[0].toUpperCase()}${type.slice(1)} ${key}`;
+
+  $("home").hidden = true;
+  $("report-view").hidden = false;
 }
+
+$("report-close").addEventListener("click", () => {
+  $("report-view").hidden = true;
+  $("home").hidden = false;
+});
 
 // Local blob link: the file never leaves the browser.
 function download(id, text, type, filename) {
@@ -68,32 +80,46 @@ async function deleteStaleStores(keep) {
   }
 }
 
+// One field, as on MAS's login page: a user ID or a server. The homeserver
+// then says how to log in: OAuth 2.0 (MAS) or a password.
 $("login").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const { server, user } = ev.target.elements;
+  const { id } = ev.target.elements;
   run(async () => {
-    status("Finding the homeserver…");
-    login = await Login.start(server.value, user.value);
-    $("login").hidden = true;
-    $(login.oauth ? "oauth" : "password").hidden = false;
+    status("Finding your homeserver…");
+    login = await Login.start(id.value);
     status("");
+    if (!login.oauth) {
+      // The username field is editable only when a server alone was given.
+      const { user } = $("password").elements;
+      user.value = login.user_id ?? "";
+      user.readOnly = !!login.user_id;
+      show("password");
+      return;
+    }
+    show("oauth");
+    // Straight to the login page while the click still allows a popup
+    // (browsers allow one for a few seconds); else the button opens it.
+    const popup = openPopup();
+    if (popup) await oauthLogin(popup);
   });
 });
 
-// Back to the server form; the abandoned login's store goes at the next load.
-for (const id of ["oauth-back", "password-back"]) {
-  $(id).addEventListener("click", () => {
+// Back to the first form; the abandoned login's store goes at the next load.
+for (const back of document.querySelectorAll(".back")) {
+  back.addEventListener("click", () => {
     login = undefined;
+    status("");
     showAccount();
   });
 }
 
 $("password").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const { password } = ev.target.elements;
+  const { user, password } = ev.target.elements;
   run(async () => {
-    status("Logging in…");
-    const newSession = await login.password(password.value);
+    status("Signing in…");
+    const newSession = await login.password(user.value, password.value);
     password.value = "";
     await loggedIn(newSession);
   });
@@ -101,26 +127,29 @@ $("password").addEventListener("submit", (ev) => {
 
 // The SDK keeps the pending OAuth login in this page's memory, so the
 // homeserver's login page opens in a popup. It redirects the popup to
-// oauth-callback.html, which sends its URL back here.
+// oauth-callback.html, which sends its URL back here. The popup is opened
+// empty during the click: popup blockers allow nothing later.
+const openPopup = () => window.open("", "matrix-year-oauth", "popup,width=600,height=700");
 $("oauth-start").addEventListener("click", () => {
-  // Opened now, empty: popup blockers allow it only during the click.
-  const popup = window.open("", "matrix-year-oauth", "popup,width=600,height=700");
-  run(async () => {
-    if (!popup) throw new Error("The popup was blocked: allow popups for this site");
-    try {
-      status("Opening your homeserver's login page…");
-      const url = await login.oauth_url();
-      const callback = oauthCallback();
-      popup.location.href = url;
-      status("Log in in the popup window…");
-      const callbackUrl = await callback;
-      status("Logging in…");
-      await loggedIn(await login.finish_oauth(callbackUrl));
-    } finally {
-      popup.close();
-    }
-  });
+  const popup = openPopup();
+  run(() => oauthLogin(popup));
 });
+
+async function oauthLogin(popup) {
+  if (!popup) throw new Error("Popup blocked: allow popups for this site");
+  try {
+    status("Opening the login page…");
+    const url = await login.oauth_url();
+    const callback = oauthCallback();
+    popup.location.href = url;
+    status("Log in in the popup…");
+    const callbackUrl = await callback;
+    status("Signing in…");
+    await loggedIn(await login.finish_oauth(callbackUrl));
+  } finally {
+    popup.close();
+  }
+}
 
 // The callback URL from oauth-callback.html, or an error on Cancel.
 // BroadcastChannel rather than window.opener: the login page may sever the
@@ -150,21 +179,20 @@ function oauthCallback() {
 async function loggedIn(newSession) {
   session = newSession;
   login = undefined;
-  status(`✓ Logged in as ${session.user_id}`);
-  if (await session.needs_verification()) {
-    $("oauth").hidden = true;
-    $("password").hidden = true;
-    $("verify").hidden = false;
-  } else {
-    showAccount();
-  }
+  status("");
+  showAccount((await session.needs_verification()) ? "verify" : undefined);
 }
 
-$("verify").addEventListener("submit", (ev) => {
+// Verification, as in Element X's "Confirm your identity": another device
+// (emojis) or the recovery key. No identity reset (golden rule 2).
+$("verify-key").addEventListener("click", () => show("recovery"));
+$("recovery-back").addEventListener("click", () => show("verify"));
+
+$("recovery").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const { key } = ev.target.elements;
   run(async () => {
-    status("Unlocking secret storage with the recovery key…");
+    status("Verifying…");
     await session.recover(key.value);
     key.value = "";
     status("✓ Device verified");
@@ -172,24 +200,26 @@ $("verify").addEventListener("submit", (ev) => {
   });
 });
 
+function sasText(title, text) {
+  $("sas-title").textContent = title;
+  $("sas-text").textContent = text;
+}
+
 // Emoji (SAS) verification: this app sends the request to the user's other
 // devices; one of them accepts it and shows the same 7 emojis.
-$("verify-emoji").addEventListener("click", () => {
+$("verify-device").addEventListener("click", () => {
   run(async () => {
-    $("verify").hidden = true;
-    $("sas").hidden = false;
-    status("Accept the verification request on one of your other devices…");
+    sasText("Open the app on another verified device", "Waiting to accept request…");
+    show("sas");
     const cancelled = new Promise((resolve) => ($("sas-cancel").onclick = () => resolve()));
     let verified = false;
     try {
       verified = await session.verify_with_emoji(compareEmojis, cancelled);
-      status(verified ? "✓ Device verified" : "Emoji verification cancelled");
+      status(verified ? "✓ Device verified" : "Verification cancelled");
     } finally {
-      $("sas").hidden = true;
       $("sas-match").hidden = $("sas-mismatch").hidden = true;
       $("sas-emojis").replaceChildren();
-      if (verified) showAccount();
-      else $("verify").hidden = false;
+      showAccount(verified ? undefined : "verify");
     }
   });
 });
@@ -200,16 +230,18 @@ function compareEmojis(emojis) {
   $("sas-emojis").replaceChildren(
     ...emojis.map(([symbol, description]) => {
       const li = document.createElement("li");
-      li.textContent = `${symbol} ${description}`;
+      const b = document.createElement("b");
+      b.textContent = symbol;
+      li.append(b, description);
       return li;
     }),
   );
-  status("Do these emojis match the ones on your other device, in the same order?");
+  sasText("Compare emojis", "Confirm that the emojis below match those shown on your other device.");
   $("sas-match").hidden = $("sas-mismatch").hidden = false;
   return new Promise((resolve) => {
     const answer = (match) => () => {
       $("sas-match").hidden = $("sas-mismatch").hidden = true;
-      if (match) status("Waiting for the other device to confirm…");
+      if (match) sasText("Compare emojis", "Waiting for the other device…");
       resolve(match);
     };
     $("sas-match").onclick = answer(true);
@@ -218,25 +250,68 @@ function compareEmojis(emojis) {
 }
 
 $("skip").addEventListener("click", () => {
-  status("⚠ This device stays unverified: other clients may flag it, and encrypted history may not decrypt. Log out and in again to verify it.");
+  status("Unverified: encrypted messages won't be counted.");
   showAccount();
 });
 
+// The period picker: native inputs whose values are window strings (2026,
+// 2026-03, 2026-W12, 2026-03-15); "life" needs none. Browsers without a month
+// or week picker show a text field, prefilled in the same format.
+const pad = (n) => String(n).padStart(2, "0");
+function isoWeek(d) {
+  // An ISO week belongs to the year of its Thursday.
+  const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate() + 4 - (d.getDay() || 7)));
+  const week = Math.ceil(((t - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5 + 1) / 7);
+  return `${t.getUTCFullYear()}-W${pad(week)}`;
+}
+function periodInput(kind) {
+  const input = $("crawl").elements.window;
+  const now = new Date();
+  const [type, value] = {
+    year: ["number", now.getFullYear()],
+    month: ["month", `${now.getFullYear()}-${pad(now.getMonth() + 1)}`],
+    week: ["week", isoWeek(now)],
+    day: ["date", `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`],
+  }[kind] ?? ["text", ""];
+  input.type = type;
+  input.value = value;
+  input.placeholder = value;
+  input.required = kind !== "life";
+  $("which").hidden = kind === "life";
+}
+$("crawl").elements.kind.addEventListener("change", (ev) => periodInput(ev.target.value));
+
 $("crawl").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const scope = ev.target.elements.window.value.trim();
+  const { kind, window: which } = ev.target.elements;
+  const scope = kind.value === "life" ? "life" : which.value.trim();
   run(async () => {
     status("Syncing room list…");
-    const stats = await session.crawl(scope, (done, total, message) =>
-      status(`${done}/${total} ${message}`),
-    );
+    $("crawl-title").textContent = `Reading your rooms for ${kind.value === "life" ? "all time" : scope}`;
+    $("crawl-count").textContent = "";
+    $("crawl-bar").removeAttribute("value");
+    $("room-log").replaceChildren();
+    $("crawl-progress").hidden = false;
+    // ponytail: lib.rs reports finished rooms only (name, or "✗ name (error)").
+    // Rooms being read and rooms skipped as quiet need more callback events.
+    const stats = await session.crawl(scope, (done, total, message) => {
+      status("");
+      $("crawl-count").textContent = `${done} of ${total}`;
+      $("crawl-bar").max = total;
+      $("crawl-bar").value = done;
+      const li = document.createElement("li");
+      const failed = message.startsWith("✗ ");
+      li.textContent = failed ? message.slice(2) : message;
+      li.classList.toggle("failed", failed);
+      $("room-log").append(li);
+    });
     showReport(stats);
     status(`✓ Crawled ${scope}`);
   });
 });
 
 $("logout").addEventListener("click", () => {
-  if (!confirm(`Log out ${session.user_id}? This deletes this device and the data crawled in this browser.`)) return;
+  if (!confirm(`Log out ${session.user_id}? This removes this device and its data from this browser.`)) return;
   run(async () => {
     await session.logout();
     location.reload();
@@ -252,8 +327,10 @@ $("stats-file").addEventListener("change", (ev) => {
   });
 });
 
+$("origin-warning").hidden = !location.hostname.endsWith(".github.io");
 await init();
-$("crawl").elements.window.value = new Date().getFullYear();
+status("");
+periodInput("year");
 await run(async () => {
   session = await Session.restore();
   await deleteStaleStores(session?.store);

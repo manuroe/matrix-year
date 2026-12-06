@@ -18,7 +18,7 @@ use matrix_sdk::authentication::oauth::{
     ClientId, ClientRegistrationData, OAuthSession, UserSession,
 };
 use matrix_sdk::ruma::serde::Raw;
-use matrix_sdk::ruma::UserId;
+use matrix_sdk::ruma::{OwnedUserId, UserId};
 use matrix_sdk::utils::UrlOrQuery;
 use matrix_sdk::{AuthSession, Client, SessionMeta, SessionTokens};
 use my::commands::crawl::{self, discovery, stats_builder};
@@ -207,16 +207,23 @@ pub struct Login {
     client: Client,
     store: String,
     passphrase: String,
-    user: String,
+    user: Option<OwnedUserId>,
     oauth: bool,
 }
 
 #[wasm_bindgen]
 impl Login {
-    /// Finds the homeserver of `server`, or of the user ID when `server` is
-    /// empty, and how it logs in.
-    pub async fn start(server: String, user: String) -> Result<Login, JsError> {
-        start_login(&server, &user).await.map_err(js_err)
+    /// Finds the homeserver, and how it logs in, from a user ID
+    /// (`@alice:example.org`) or a server (`example.org`,
+    /// `https://matrix.example.org`).
+    pub async fn start(user_or_server: String) -> Result<Login, JsError> {
+        start_login(&user_or_server).await.map_err(js_err)
+    }
+
+    /// The user ID, when one was given rather than a server.
+    #[wasm_bindgen(getter)]
+    pub fn user_id(&self) -> Option<String> {
+        self.user.as_ref().map(|u| u.to_string())
     }
 
     /// True when the homeserver logs in with OAuth 2.0 (MAS): use
@@ -240,8 +247,9 @@ impl Login {
     }
 
     /// Logs in with a password, like `my login`, and saves the session.
-    pub async fn password(&self, password: String) -> Result<Session, JsError> {
-        self.password_inner(&password).await.map_err(js_err)
+    /// `user` is a user ID or a username on the server.
+    pub async fn password(&self, user: String, password: String) -> Result<Session, JsError> {
+        self.password_inner(&user, &password).await.map_err(js_err)
     }
 }
 
@@ -252,9 +260,9 @@ impl Login {
             .client
             .oauth()
             .login(redirect_uri, None, Some(registration), None);
-        // Prefills the login page; a bare username can't be a hint.
-        if let Ok(user_id) = UserId::parse(&self.user) {
-            builder = builder.user_id_hint(&user_id);
+        // Prefills the login page.
+        if let Some(user_id) = &self.user {
+            builder = builder.user_id_hint(user_id);
         }
         let data = builder
             .build()
@@ -275,10 +283,10 @@ impl Login {
         self.logged_in().await
     }
 
-    async fn password_inner(&self, password: &str) -> Result<Session> {
+    async fn password_inner(&self, user: &str, password: &str) -> Result<Session> {
         self.client
             .matrix_auth()
-            .login_username(&self.user, password.trim())
+            .login_username(user.trim(), password.trim())
             .initial_device_display_name("matrix-year-web")
             // Short-lived access tokens where the server offers them; `set_up` saves refreshed ones.
             .request_refresh_token()
@@ -319,24 +327,23 @@ impl Login {
     }
 }
 
-async fn start_login(server: &str, user: &str) -> Result<Login> {
-    let user = user.trim();
-    // An empty server falls back to the server part of a full user ID, as in the CLI.
-    let server = match (server.trim(), user.split_once(':')) {
-        ("", Some((_, user_server))) if user.starts_with('@') => user_server,
-        (server, _) => server,
+async fn start_login(user_or_server: &str) -> Result<Login> {
+    let input = user_or_server.trim();
+    // A user ID names its server, as in MAS's login page; anything else is the server.
+    let (server, user) = if input.starts_with('@') {
+        let user = UserId::parse(input).context("Not a user ID like @alice:example.org")?;
+        (user.server_name().to_string(), Some(user))
+    } else {
+        (input.to_owned(), None)
     };
-    anyhow::ensure!(
-        !server.is_empty(),
-        "Server is required unless the user ID is complete (@alice:example.org)"
-    );
+    anyhow::ensure!(!server.is_empty(), "Enter a user ID or a server");
 
     // A fresh store per login, like Aurora; the passphrase is as long as the CLI's.
     let passphrase = random_hex(32)?;
     let store = format!("{STORE_PREFIX}{}", random_hex(8)?);
 
     let client = my::sdk::client_builder(&store, &passphrase)
-        .server_name_or_homeserver_url(server)
+        .server_name_or_homeserver_url(&server)
         .handle_refresh_tokens()
         .build()
         .await
@@ -359,7 +366,7 @@ async fn start_login(server: &str, user: &str) -> Result<Login> {
         client,
         store,
         passphrase,
-        user: user.to_owned(),
+        user,
         oauth,
     })
 }
