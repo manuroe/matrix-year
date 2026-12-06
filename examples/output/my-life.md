@@ -24,6 +24,12 @@ Your most active rooms:
 | 3 | [Family](https://matrix.to/#/!ghi789:example.org) | 3,200 | 12.9 |
 | 4 | [Community](https://matrix.to/#/!comm:example.org) | 2,800 | 11.3 |
 
+Messages by room type:
+
+- 👥 **DMs:** 10,200 (41%)
+- 🔒 **Private rooms:** 8,800 (35%)
+- 🌐 **Public rooms:** 5,832 (23%)
+
 ### 🏗️ Rooms You Created
 You created **8** rooms in your lifetime.
 

@@ -25,6 +25,12 @@ Your most active rooms:
 | 2 | [Project X](https://matrix.to/#/!jkl012:example.org) | 150 | 24.1 |
 | 3 | [Family](https://matrix.to/#/!ghi789:example.org) | 120 | 19.3 |
 
+Messages by room type:
+
+- 👥 **DMs:** 240 (39%)
+- 🔒 **Private rooms:** 220 (35%)
+- 🌐 **Public rooms:** 160 (26%)
+
 ### 🏗️ Rooms You Created
 You created **1** rooms this month.
 

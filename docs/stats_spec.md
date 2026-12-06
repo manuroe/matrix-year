@@ -158,7 +158,7 @@ Rules:
 - `dm_rooms`, `public_rooms`, `private_rooms` are **extended fields**
 - Extended fields:
   - Must be present in stats if computable
-  - May be omitted by renderers in non-`full` modes
+  - Rendered only in `full` mode (see Render modes, §7)
 - `peaks` groups the strongest activity per period; include only the granularities that make sense for the scope (e.g., `year`/`month`/`hour` for `life`, `week`/`day`/`hour` for `month` scope)
 - `peaks.hour.date` is mandatory and must provide the calendar date of that hour (local time)
 - Room counts must be consistent with `rooms.total`
@@ -223,7 +223,7 @@ Rules for `messages_by_room_type` (recommended):
 - Keys: `dm`, `private`, `public` (integers ≥ 0)
 - A room is a `dm` as Element X counts it: listed in the account's `m.direct` and with at most 2 active members (`DmRoomDefinition::TwoMembers`); otherwise `public` if its join rule is public, else `private`
 - Sum must equal `summary.messages_sent`
-- Renderers may omit this in non-`full` modes
+- Rendered only in `full` mode (see Render modes, §7)
 
 Rules for `top`:
 - Includes **DM**, **private**, and **public** rooms
@@ -269,7 +269,7 @@ Rules:
   - Must reference **messages sent by the account**
   - `permalink` must be a valid matrix.to URL
   - No message content, event IDs, or timestamps are exposed
-- Renderers may omit `top_messages` outside of `full` mode
+- `top_messages` is rendered only in `full` mode (see Render modes, §7)
 
 ---
 
@@ -280,7 +280,7 @@ Describes rooms **created by the account during the year**.
 
 This section contains **counts only**. No room identifiers or names are ever included.
 
-Stats may be rendered only in `full` mode.
+This section is rendered only in `full` mode (see Render modes, §7).
 
 ```json
 "created_rooms": {
@@ -430,6 +430,19 @@ Renderers:
 - Consume only the stats object defined here
 - Must not require raw events
 - Must gracefully handle missing sections
+
+### Render modes
+
+Renderers support two modes. The stats file is the same in both; the mode only changes what is shown.
+
+- **Minimal** (default): core stats only.
+- **`full`** (`--full`): core stats plus the extended stats:
+  - `summary.dm_rooms`, `summary.public_rooms`, `summary.private_rooms`
+  - `rooms.messages_by_room_type`
+  - `reactions.top_messages`
+  - the whole `created_rooms` section
+
+Every other field is core. Summary, Rooms, Reactions and Created Rooms in §4 mark these fields; this list is authoritative.
 
 ---
 

@@ -24,6 +24,12 @@ Your most active rooms:
 | 1 | [Friends](https://matrix.to/#/!abc123:example.org) | 64 | 35.6 |
 | 2 | [Project X](https://matrix.to/#/!jkl012:example.org) | 52 | 28.9 |
 
+Messages by room type:
+
+- 👥 **DMs:** 70 (39%)
+- 🔒 **Private rooms:** 60 (33%)
+- 🌐 **Public rooms:** 50 (28%)
+
 ### 🏗️ Rooms You Created
 You created **0** rooms this week.
 

@@ -1,8 +1,9 @@
 use crate::stats::*;
 use anyhow::Result;
 
-/// Render stats to Markdown following md_report_layout.md
-pub fn render(stats: &Stats) -> Result<String> {
+/// Render stats to Markdown following md_report_layout.md.
+/// `full` adds the extended stats (stats_spec §7, Render modes).
+pub fn render(stats: &Stats, full: bool) -> Result<String> {
     let mut output = String::new();
 
     // 1. Title, metadata, and account details
@@ -14,6 +15,7 @@ pub fn render(stats: &Stats) -> Result<String> {
         &stats.summary,
         stats.coverage.days_active,
         &stats.scope,
+        full,
     );
 
     // 3. Rooms
@@ -23,17 +25,18 @@ pub fn render(stats: &Stats) -> Result<String> {
             rooms,
             stats.summary.messages_sent,
             &stats.scope,
+            full,
         );
     }
 
-    // 4. Created rooms
-    if let Some(ref created_rooms) = stats.created_rooms {
+    // 4. Created rooms (extended)
+    if let Some(created_rooms) = stats.created_rooms.as_ref().filter(|_| full) {
         render_created_rooms(&mut output, created_rooms, &stats.scope);
     }
 
     // 5. Reactions
     if let Some(ref reactions) = stats.reactions {
-        render_reactions(&mut output, reactions);
+        render_reactions(&mut output, reactions, full);
     }
 
     // 6. Activity
@@ -107,7 +110,13 @@ fn render_header(output: &mut String, stats: &Stats) {
 
 // Coverage section intentionally removed from rendering; active days are shown in Summary.
 
-fn render_summary(output: &mut String, summary: &Summary, active_days: Option<i32>, scope: &Scope) {
+fn render_summary(
+    output: &mut String,
+    summary: &Summary,
+    active_days: Option<i32>,
+    scope: &Scope,
+    full: bool,
+) {
     output.push_str("### 📊 Summary\n");
     output.push_str(&format!(
         "- 💬 **Messages sent:** {}\n",
@@ -117,15 +126,15 @@ fn render_summary(output: &mut String, summary: &Summary, active_days: Option<i3
         output.push_str(&format!("- 🔥 **Active days:** {}\n", days));
     }
 
-    if let Some(dm_rooms) = summary.dm_rooms {
+    if let Some(dm_rooms) = summary.dm_rooms.filter(|_| full) {
         output.push_str(&format!("- 👥 **DM rooms:** {}\n", dm_rooms));
     }
 
-    if let Some(public_rooms) = summary.public_rooms {
+    if let Some(public_rooms) = summary.public_rooms.filter(|_| full) {
         output.push_str(&format!("- 🌐 **Public rooms:** {}\n", public_rooms));
     }
 
-    if let Some(private_rooms) = summary.private_rooms {
+    if let Some(private_rooms) = summary.private_rooms.filter(|_| full) {
         output.push_str(&format!("- 🔒 **Private rooms:** {}\n", private_rooms));
     }
 
@@ -352,7 +361,13 @@ fn render_activity(output: &mut String, activity: &Activity, scope: &Scope, summ
     }
 }
 
-fn render_rooms(output: &mut String, rooms: &Rooms, messages_sent: i32, _scope: &Scope) {
+fn render_rooms(
+    output: &mut String,
+    rooms: &Rooms,
+    messages_sent: i32,
+    _scope: &Scope,
+    full: bool,
+) {
     output.push_str("### 🏘️ Rooms\n");
     output.push_str(&format!(
         "You sent {} messages in **{}** rooms.\n\n",
@@ -389,9 +404,31 @@ fn render_rooms(output: &mut String, rooms: &Rooms, messages_sent: i32, _scope: 
             output.push('\n');
         }
     }
+
+    if let Some(split) = rooms.messages_by_room_type.as_ref().filter(|_| full) {
+        let parts = [
+            ("👥", "DMs", split.dm),
+            ("🔒", "Private rooms", split.private),
+            ("🌐", "Public rooms", split.public),
+        ];
+        let total: i32 = parts.iter().filter_map(|(_, _, n)| *n).sum();
+        if total > 0 {
+            output.push_str("Messages by room type:\n\n");
+            for (emoji, label, n) in parts {
+                if let Some(n) = n {
+                    output.push_str(&format!(
+                        "- {emoji} **{label}:** {} ({:.0}%)\n",
+                        format_number(n),
+                        n as f64 / total as f64 * 100.0
+                    ));
+                }
+            }
+            output.push('\n');
+        }
+    }
 }
 
-fn render_reactions(output: &mut String, reactions: &Reactions) {
+fn render_reactions(output: &mut String, reactions: &Reactions, full: bool) {
     output.push_str("### 😊 Reactions\n");
 
     if let Some(total) = reactions.total {
@@ -422,7 +459,7 @@ fn render_reactions(output: &mut String, reactions: &Reactions) {
     }
 
     // Top messages
-    if let Some(ref top_messages) = reactions.top_messages {
+    if let Some(top_messages) = reactions.top_messages.as_ref().filter(|_| full) {
         if !top_messages.is_empty() {
             output.push_str("**Most reacted messages**\n\n");
             output.push_str("| Rank | Link | Reactions |\n");
@@ -679,5 +716,34 @@ mod tests {
              - 🙋 **Threads replied in:** 3\n\
              - 🔥 **Busiest thread:** [42 replies](https://matrix.to/#/!a:example.org/$t)\n\n"
         );
+    }
+
+    #[test]
+    fn extended_stats_only_in_full_mode() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/stats/example-stats.json");
+        let stats = Stats::load_from_file(&path).unwrap();
+        let minimal = render(&stats, false).unwrap();
+        let full = render(&stats, true).unwrap();
+
+        let extended = [
+            "DM rooms",
+            "Messages by room type",
+            "Most reacted messages",
+            "Rooms You Created",
+        ];
+        for text in extended {
+            assert!(!minimal.contains(text), "minimal has {text}");
+            assert!(full.contains(text), "full lacks {text}");
+        }
+        for core in [
+            "Messages sent",
+            "Your most active rooms",
+            "Top reactions",
+            "By hour",
+            "Fun Facts",
+        ] {
+            assert!(minimal.contains(core), "minimal lacks {core}");
+        }
     }
 }

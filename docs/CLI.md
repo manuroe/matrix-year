@@ -39,7 +39,7 @@ Crawl and render a time window for a single account in one command. This is a co
 
 **Usage:**
 ```bash
-my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
+my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>] [--full]
 ```
 
 **Arguments:**
@@ -49,6 +49,7 @@ my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
 - `--user-id <@alice:example.org>` — (Optional) Target a specific account. If omitted, prompts for selection.
 - `--formats <list>` — Comma-separated list of formats. Defaults to `md`, the only format implemented; unknown formats are skipped with a warning.
 - `--output <dir>` — Output directory for generated reports. Defaults to current directory.
+- `--full` — Also render extended stats (see [Render modes](#render-modes)). Off by default.
 
 **Behavior:**
 1. **Selects a single account** via interactive prompt (if multiple exist) or `--user-id` flag.
@@ -78,6 +79,11 @@ Crawl and render specific formats:
 ```bash
 my 2026 --formats md
 my 2026 --formats md --output reports
+```
+
+Include extended stats:
+```bash
+my 2026 --full
 ```
 
 Other windows:
@@ -226,13 +232,14 @@ Generate windowed reports (year, month, week, day, life) in one or more formats 
 
 **Usage:**
 ```bash
-my render --stats <path> [--formats <list>] [--output <dir>]
+my render --stats <path> [--formats <list>] [--output <dir>] [--full]
 ```
 
 **Options:**
 - `--stats <path>` — (Required) Path to JSON stats file. The stats file contains all necessary metadata (scope, window, account info).
 - `--formats <list>` — Comma-separated list of formats. Defaults to `md`, the only format implemented; unknown formats are skipped with a warning.
 - `--output <dir>` — Output directory for generated reports. Defaults to current directory.
+- `--full` — Also render extended stats (see [Render modes](#render-modes)). Off by default.
 
 **Behavior:**
 - Loads stats from the provided file path.
@@ -269,7 +276,17 @@ my render --stats examples/stats/example-stats-2026-03-15.json
 my render --stats examples/stats/example-stats-life.json
 ```
 
-**Sample outputs:**
+#### Render modes
+
+Reports are minimal by default: they show the core stats. `--full` adds the extended stats that [stats_spec](stats_spec.md) marks as `full`-only, in every format:
+- DM, public and private room counts in the summary
+- Messages by room type
+- Most reacted messages
+- Rooms you created
+
+The stats file always holds everything; the mode only changes what the report shows.
+
+**Sample outputs** (rendered with `--full`, so they show every section):
 - [examples/output/my-year-2026.md](examples/output/my-year-2026.md)
 - [examples/output/my-month-2026-03.md](examples/output/my-month-2026-03.md)
 - [examples/output/my-week-2026-W12.md](examples/output/my-week-2026-W12.md)

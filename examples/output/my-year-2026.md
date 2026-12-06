@@ -27,6 +27,12 @@ Your most active rooms:
 | 4 | [Project X](https://matrix.to/#/!jkl012:example.org) | 610 | 12.6 |
 | 5 | [Bob](https://matrix.to/#/!mno345:example.org) | 580 | 12.0 |
 
+Messages by room type:
+
+- 👥 **DMs:** 1,620 (34%)
+- 🔒 **Private rooms:** 2,310 (48%)
+- 🌐 **Public rooms:** 902 (19%)
+
 ### 🏗️ Rooms You Created
 You created **2** rooms this year.
 
