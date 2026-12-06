@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "scope": { "type": "month", "key": "2026-03" },
   "generated_at": "2026-04-02",
   "account": {
@@ -72,6 +72,34 @@
     "dm_rooms": 0,
     "private_rooms": 0
   },
+  "threads": {
+    "messages": 38,
+    "share": 0.06,
+    "started": 4,
+    "replied_in": 9,
+    "replies_received": 27,
+    "busiest_thread": {
+      "permalink": "https://matrix.to/#/!jkl012:example.org/$thread2",
+      "replies": 18
+    },
+    "top_rooms": [
+      {
+        "name": "Project X",
+        "messages": 22,
+        "permalink": "https://matrix.to/#/!jkl012:example.org"
+      },
+      {
+        "name": "Friends",
+        "messages": 12,
+        "permalink": "https://matrix.to/#/!abc123:example.org"
+      },
+      {
+        "name": "Family",
+        "messages": 4,
+        "permalink": "https://matrix.to/#/!ghi789:example.org"
+      }
+    ]
+  },
   "fun": {
     "longest_streak_days": 6,
     "longest_break_days": 3,
@@ -81,7 +109,6 @@
     "longest_message_chars": 840,
     "average_message_chars": 51,
     "replies_sent": 104,
-    "thread_messages": 38,
     "edits": 37,
     "images_sent": 18,
     "videos_sent": 2,

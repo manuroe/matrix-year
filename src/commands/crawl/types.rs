@@ -70,7 +70,18 @@ pub struct DetailedPaginationStats {
     /// Messages from other users in the window (detects lurking rooms).
     pub other_messages: usize,
 
+    /// In-window thread replies, by thread root event ID.
+    pub threads: HashMap<String, ThreadReplies>,
+
     pub fun: FunCounters,
+}
+
+/// In-window replies to one thread, as seen in the room timeline.
+#[derive(Default, Debug, PartialEq)]
+pub struct ThreadReplies {
+    /// Replies from everyone, the user included.
+    pub total: usize,
+    pub by_user: usize,
 }
 
 /// Counters behind the `fun` stats section, summed across rooms.
@@ -83,7 +94,6 @@ pub struct FunCounters {
     pub text_chars: usize,
     pub longest_message_chars: usize,
     pub replies: usize,
-    pub thread_messages: usize,
     pub edits: usize,
     pub images: usize,
     pub videos: usize,
@@ -100,7 +110,6 @@ impl FunCounters {
         self.text_chars += other.text_chars;
         self.longest_message_chars = self.longest_message_chars.max(other.longest_message_chars);
         self.replies += other.replies;
-        self.thread_messages += other.thread_messages;
         self.edits += other.edits;
         self.images += other.images;
         self.videos += other.videos;

@@ -41,7 +41,12 @@ pub fn render(stats: &Stats) -> Result<String> {
         render_activity(&mut output, activity, &stats.scope, &stats.summary);
     }
 
-    // 7. Fun
+    // 7. Threads
+    if let Some(ref threads) = stats.threads {
+        render_threads(&mut output, threads);
+    }
+
+    // 8. Fun
     if let Some(ref fun) = stats.fun {
         render_fun(&mut output, fun);
     }
@@ -475,6 +480,53 @@ fn render_created_rooms(output: &mut String, created_rooms: &CreatedRooms, scope
     output.push('\n');
 }
 
+fn render_threads(output: &mut String, threads: &Threads) {
+    output.push_str("### 🧵 Threads\n");
+    let share = threads
+        .share
+        .map(|f| format!(" ({:.0}% of your messages)", f * 100.0))
+        .unwrap_or_default();
+    output.push_str(&format!(
+        "- 💬 **Thread messages:** {}{share}\n",
+        format_number(threads.messages)
+    ));
+    let lines = [
+        ("🌱", "Threads started", threads.started),
+        ("🙋", "Threads replied in", threads.replied_in),
+        ("📨", "Replies to your threads", threads.replies_received),
+    ];
+    for (emoji, label, value) in lines {
+        if let Some(n) = value {
+            output.push_str(&format!("- {emoji} **{label}:** {}\n", format_number(n)));
+        }
+    }
+    if let Some(ref busiest) = threads.busiest_thread {
+        output.push_str(&format!(
+            "- 🔥 **Busiest thread:** [{} replies]({})\n",
+            format_number(busiest.replies),
+            busiest.permalink
+        ));
+    }
+    output.push('\n');
+
+    if let Some(ref top) = threads.top_rooms {
+        output.push_str("Your most threaded rooms:\n\n");
+        output.push_str("| Rank | Name | Thread messages |\n");
+        output.push_str("| ---- | ---- | --------------- |\n");
+        for (i, room) in top.iter().enumerate() {
+            let name = room.name.as_deref().unwrap_or("(unnamed room)");
+            output.push_str(&format!(
+                "| {} | [{}]({}) | {} |\n",
+                i + 1,
+                name,
+                room.permalink,
+                format_number(room.messages)
+            ));
+        }
+        output.push('\n');
+    }
+}
+
 fn render_fun(output: &mut String, fun: &Fun) {
     let count = |n: Option<i32>, what: &str| n.map(|n| format!("{} {what}", format_number(n)));
     let percent = |f: Option<f64>| f.map(|f| format!("{:.0}%", f * 100.0));
@@ -502,7 +554,6 @@ fn render_fun(output: &mut String, fun: &Fun) {
             count(fun.average_message_chars, "characters"),
         ),
         ("↩️", "Replies", count(fun.replies_sent, "sent")),
-        ("🧵", "Thread messages", count(fun.thread_messages, "sent")),
         ("✏️", "Edits", count(fun.edits, "made")),
         ("🖼️", "Images", count(fun.images_sent, "sent")),
         ("🎬", "Videos", count(fun.videos_sent, "sent")),
@@ -600,6 +651,33 @@ mod tests {
         assert_eq!(
             output,
             "### 🎪 Fun Facts\n- 🔥 **Longest streak:** 1 day\n- 🛋️ **Weekend messages:** 25%\n\n"
+        );
+    }
+
+    #[test]
+    fn render_threads_skips_missing_fields() {
+        let mut output = String::new();
+        render_threads(
+            &mut output,
+            &Threads {
+                messages: 1200,
+                share: Some(0.034),
+                started: None,
+                replied_in: Some(3),
+                replies_received: None,
+                busiest_thread: Some(BusiestThread {
+                    permalink: "https://matrix.to/#/!a:example.org/$t".to_string(),
+                    replies: 42,
+                }),
+                top_rooms: None,
+            },
+        );
+        assert_eq!(
+            output,
+            "### 🧵 Threads\n\
+             - 💬 **Thread messages:** 1,200 (3% of your messages)\n\
+             - 🙋 **Threads replied in:** 3\n\
+             - 🔥 **Busiest thread:** [42 replies](https://matrix.to/#/!a:example.org/$t)\n\n"
         );
     }
 }

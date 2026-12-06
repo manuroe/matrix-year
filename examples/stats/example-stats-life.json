@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "scope": { "type": "life", "key": "life", "label": "Life-to-date" },
   "generated_at": "2026-12-24",
   "account": {
@@ -104,6 +104,39 @@
     "public_rooms": 3,
     "private_rooms": 3
   },
+  "threads": {
+    "messages": 1630,
+    "share": 0.07,
+    "started": 210,
+    "replied_in": 540,
+    "replies_received": 1890,
+    "busiest_thread": {
+      "permalink": "https://matrix.to/#/!comm:example.org/$thread3",
+      "replies": 214
+    },
+    "top_rooms": [
+      {
+        "name": "Project X",
+        "messages": 820,
+        "permalink": "https://matrix.to/#/!jkl012:example.org"
+      },
+      {
+        "name": "Community",
+        "messages": 450,
+        "permalink": "https://matrix.to/#/!comm:example.org"
+      },
+      {
+        "name": "Friends",
+        "messages": 240,
+        "permalink": "https://matrix.to/#/!abc123:example.org"
+      },
+      {
+        "name": "Family",
+        "messages": 120,
+        "permalink": "https://matrix.to/#/!ghi789:example.org"
+      }
+    ]
+  },
   "fun": {
     "longest_streak_days": 48,
     "longest_break_days": 23,
@@ -113,7 +146,6 @@
     "longest_message_chars": 2800,
     "average_message_chars": 56,
     "replies_sent": 4210,
-    "thread_messages": 1630,
     "edits": 1240,
     "images_sent": 702,
     "videos_sent": 58,

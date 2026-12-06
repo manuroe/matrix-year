@@ -93,6 +93,22 @@ You made people smile with **8,120** reactions on your messages!
 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |
 | 1,820 | 0 | 0 | 0 | 0 | 0 | 2,400 | 2,580 | 2,760 | 2,880 | 2,100 | 0 |
 
+### 🧵 Threads
+- 💬 **Thread messages:** 1,630 (7% of your messages)
+- 🌱 **Threads started:** 210
+- 🙋 **Threads replied in:** 540
+- 📨 **Replies to your threads:** 1,890
+- 🔥 **Busiest thread:** [214 replies](https://matrix.to/#/!comm:example.org/$thread3)
+
+Your most threaded rooms:
+
+| Rank | Name | Thread messages |
+| ---- | ---- | --------------- |
+| 1 | [Project X](https://matrix.to/#/!jkl012:example.org) | 820 |
+| 2 | [Community](https://matrix.to/#/!comm:example.org) | 450 |
+| 3 | [Friends](https://matrix.to/#/!abc123:example.org) | 240 |
+| 4 | [Family](https://matrix.to/#/!ghi789:example.org) | 120 |
+
 ### 🎪 Fun Facts
 - 🔥 **Longest streak:** 48 days
 - 🏝️ **Longest break:** 23 days
@@ -102,7 +118,6 @@ You made people smile with **8,120** reactions on your messages!
 - 📝 **Longest message:** 2,800 characters
 - 📏 **Average message:** 56 characters
 - ↩️ **Replies:** 4,210 sent
-- 🧵 **Thread messages:** 1,630 sent
 - ✏️ **Edits:** 1,240 made
 - 🖼️ **Images:** 702 sent
 - 🎬 **Videos:** 58 sent

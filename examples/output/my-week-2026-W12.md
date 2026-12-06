@@ -63,6 +63,20 @@ You made people smile with **32** reactions on your messages!
 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |
 | 10 | 0 | 0 | 0 | 0 | 0 | 22 | 26 | 28 | 20 | 14 | 0 |
 
+### 🧵 Threads
+- 💬 **Thread messages:** 12 (7% of your messages)
+- 🌱 **Threads started:** 2
+- 🙋 **Threads replied in:** 4
+- 📨 **Replies to your threads:** 9
+- 🔥 **Busiest thread:** [11 replies](https://matrix.to/#/!jkl012:example.org/$thread2)
+
+Your most threaded rooms:
+
+| Rank | Name | Thread messages |
+| ---- | ---- | --------------- |
+| 1 | [Project X](https://matrix.to/#/!jkl012:example.org) | 9 |
+| 2 | [Friends](https://matrix.to/#/!abc123:example.org) | 3 |
+
 ### 🎪 Fun Facts
 - 🔥 **Longest streak:** 6 days
 - 🏝️ **Longest break:** 1 day
@@ -72,7 +86,6 @@ You made people smile with **32** reactions on your messages!
 - 📝 **Longest message:** 520 characters
 - 📏 **Average message:** 47 characters
 - ↩️ **Replies:** 31 sent
-- 🧵 **Thread messages:** 12 sent
 - ✏️ **Edits:** 9 made
 - 🖼️ **Images:** 5 sent
 - 🎙️ **Audio:** 1 sent

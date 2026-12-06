@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "scope": { "type": "week", "key": "2026-W12" },
   "generated_at": "2026-03-25",
   "account": {
@@ -70,6 +70,29 @@
   "created_rooms": {
     "total": 0
   },
+  "threads": {
+    "messages": 12,
+    "share": 0.07,
+    "started": 2,
+    "replied_in": 4,
+    "replies_received": 9,
+    "busiest_thread": {
+      "permalink": "https://matrix.to/#/!jkl012:example.org/$thread2",
+      "replies": 11
+    },
+    "top_rooms": [
+      {
+        "name": "Project X",
+        "messages": 9,
+        "permalink": "https://matrix.to/#/!jkl012:example.org"
+      },
+      {
+        "name": "Friends",
+        "messages": 3,
+        "permalink": "https://matrix.to/#/!abc123:example.org"
+      }
+    ]
+  },
   "fun": {
     "longest_streak_days": 6,
     "longest_break_days": 1,
@@ -79,7 +102,6 @@
     "longest_message_chars": 520,
     "average_message_chars": 47,
     "replies_sent": 31,
-    "thread_messages": 12,
     "edits": 9,
     "images_sent": 5,
     "audio_sent": 1,

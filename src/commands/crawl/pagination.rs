@@ -5,6 +5,7 @@
 use anyhow::{Context, Result};
 use chrono::{Datelike, Local, TimeZone, Timelike};
 use matrix_sdk::ruma::events::{AnySyncMessageLikeEvent, AnySyncTimelineEvent};
+use matrix_sdk::serde_helpers::extract_thread_root;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -103,6 +104,7 @@ where
         room_created_by_user: false,
         active_dates: HashMap::new(),
         other_messages: 0,
+        threads: HashMap::new(),
         fun: FunCounters::default(),
     };
 
@@ -265,6 +267,15 @@ impl EventProcessor<'_> {
                     _ => (false, false),
                 };
 
+                if is_message {
+                    // The relation stays in clear text, so undecryptable replies count too.
+                    if let Some(root) = extract_thread_root(event.raw()) {
+                        let thread = stats.threads.entry(root.to_string()).or_default();
+                        thread.total += 1;
+                        thread.by_user += usize::from(is_user_event);
+                    }
+                }
+
                 if is_message && is_user_event {
                     stats.user_events += 1;
 
@@ -375,15 +386,14 @@ fn count_message_content(
         MessageType::File(_) => fun.files += 1,
         _ => {}
     }
-    match content.relates_to {
-        Some(Relation::Reply { .. }) => fun.replies += 1,
-        Some(Relation::Thread(_)) => fun.thread_messages += 1,
-        _ => {}
+    if let Some(Relation::Reply { .. }) = content.relates_to {
+        fun.replies += 1;
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::types::ThreadReplies;
     use super::*;
     use matrix_sdk::deserialized_responses::TimelineEvent;
     use matrix_sdk::ruma::serde::Raw;
@@ -562,10 +572,84 @@ mod tests {
         assert_eq!(fun.longest_message_chars, 7, "reply fallback stripped");
         assert_eq!(fun.text_chars, 12);
         assert_eq!(fun.replies, 1);
-        assert_eq!(fun.thread_messages, 1);
         assert_eq!(fun.images, 1);
         assert_eq!(fun.encrypted_messages, 0);
         assert_eq!(fun.reactions_given.get("🎉"), Some(&1));
         assert_eq!(stats.other_messages, 1);
+    }
+
+    #[test]
+    fn counts_thread_replies_by_root() {
+        let thread = |root: &str| json!({ "rel_type": "m.thread", "event_id": root });
+        let events = [
+            event(
+                "$edit",
+                ME,
+                6000,
+                "m.room.message",
+                json!({
+                    "msgtype": "m.text", "body": "* fixed",
+                    "m.new_content": { "msgtype": "m.text", "body": "fixed" },
+                    "m.relates_to": { "rel_type": "m.replace", "event_id": "$r1" },
+                }),
+            ),
+            event(
+                "$react",
+                "@bob:example.org",
+                5500,
+                "m.reaction",
+                json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": "$r1", "key": "👍" } }),
+            ),
+            event("$r3", ME, 5000, "m.room.encrypted", megolm(thread("$old"))),
+            event(
+                "$r2",
+                "@bob:example.org",
+                4000,
+                "m.room.message",
+                json!({ "msgtype": "m.text", "body": "yes", "m.relates_to": thread("$root") }),
+            ),
+            event(
+                "$r1",
+                ME,
+                3000,
+                "m.room.message",
+                json!({ "msgtype": "m.text", "body": "so?", "m.relates_to": thread("$root") }),
+            ),
+            event(
+                "$root",
+                ME,
+                2000,
+                "m.room.message",
+                json!({ "msgtype": "m.text", "body": "question" }),
+            ),
+        ];
+
+        let mut stats = DetailedPaginationStats::default();
+        let mut processor = EventProcessor {
+            room_id: "!room:example.org",
+            user_id: ME,
+            window_start_ts: None,
+            window_end_ts: i64::MAX,
+            processed_event_ids: HashSet::new(),
+            progress_events: 0,
+            pending_reactions: Vec::new(),
+        };
+        for e in &events {
+            processor.process(&mut stats, e);
+        }
+
+        let replies = |total, by_user| ThreadReplies { total, by_user };
+        assert_eq!(
+            stats.threads.len(),
+            2,
+            "edits and reactions are not replies"
+        );
+        assert_eq!(stats.threads.get("$root"), Some(&replies(2, 1)));
+        assert_eq!(
+            stats.threads.get("$old"),
+            Some(&replies(1, 1)),
+            "undecryptable reply"
+        );
+        assert_eq!(stats.user_events, 3);
     }
 }
