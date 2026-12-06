@@ -4,8 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <!-- Golden rule 6: only this site's own files; network to the homeserver only.
-       form-action 'none' keeps the password out of the URL if app.js fails to load. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+       form-action 'none' keeps the password out of the URL if app.js fails to load.
+       'unsafe-inline' styles: the html report (in a sandboxed srcdoc iframe, which inherits
+       this policy) carries its CSS inline. Scripts stay blocked. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>my — Matrix recap</title>
   <link rel="stylesheet" href="style.css">
@@ -60,8 +62,8 @@
       <h2>Report</h2>
       <label>Or open a stats file <input type="file" id="stats-file" accept=".json,application/json"></label>
       <p id="status" role="status"></p>
-      <p id="downloads" hidden><a id="dl-stats">Download stats JSON</a> · <a id="dl-report">Download report</a></p>
-      <pre id="report"></pre>
+      <p id="downloads" hidden><a id="dl-stats">Download stats JSON</a> · <a id="dl-html">Download HTML report</a> · <a id="dl-md">Download Markdown report</a></p>
+      <iframe id="report" sandbox title="Report" hidden></iframe>
     </section>
   </main>
 </body>

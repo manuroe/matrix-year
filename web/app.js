@@ -35,15 +35,18 @@ function showAccount() {
 }
 
 function showReport(statsJson) {
-  // Markdown for now. Seam for the html renderer: see render_report in src/lib.rs.
-  const report = render_report(statsJson);
-  $("report").textContent = report;
+  const html = render_report(statsJson, "html");
+  const md = render_report(statsJson, "md");
+  // Sandboxed: the report runs no script and cannot reach this page.
+  $("report").srcdoc = html;
+  $("report").hidden = false;
 
   // Same file names as the CLI.
   const { type, key } = JSON.parse(statsJson).scope;
   const name = type === "life" ? "my-life" : `my-${type}-${key}`;
   download("dl-stats", statsJson, "application/json", `stats-${key}.json`);
-  download("dl-report", report, "text/markdown", `${name}.md`);
+  download("dl-html", html, "text/html", `${name}.html`);
+  download("dl-md", md, "text/markdown", `${name}.md`);
   $("downloads").hidden = false;
 }
 

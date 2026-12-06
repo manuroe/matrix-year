@@ -60,16 +60,20 @@ fn start() {
     }));
 }
 
-/// Renders a stats JSON document as the Markdown report.
-///
-/// Seam for the html renderer: once `commands::render::html` is merged, call
-/// it here and let app.js show the result in a sandboxed iframe.
+/// Renders a stats JSON document as a report in `format` (`html` or `md`), with
+/// every section, as the CLI's `--full`.
 #[wasm_bindgen]
-pub fn render_report(stats_json: &str) -> Result<String, JsError> {
+pub fn render_report(stats_json: &str, format: &str) -> Result<String, JsError> {
+    use my::commands::render::{html, md};
+
     let stats: my::stats::Stats = serde_json::from_str(stats_json)
         .context("Not a stats file")
         .map_err(js_err)?;
-    my::commands::render::md::render(&stats).map_err(js_err)
+    match format {
+        "html" => html::render(&stats, true),
+        _ => md::render(&stats, true),
+    }
+    .map_err(js_err)
 }
 
 #[wasm_bindgen]
