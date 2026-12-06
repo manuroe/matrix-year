@@ -277,9 +277,11 @@ async fn crawl_rooms_parallel(
         } = crawl;
 
         match read {
-            // From the room cache: the crawl DB already holds this room's coverage.
+            // From the room cache: the crawl DB already holds this room's
+            // coverage; only its status, set to in progress above, changes.
             Ok(None) => {
                 success_count += 1;
+                let _ = db.set_crawl_status(&room_id, db::CrawlStatus::Success);
                 if let (Some(room_type), Some(detailed)) = (room_type, detailed_stats) {
                     room_stats_inputs.push(stats_builder::RoomStatsInput {
                         room_id,
