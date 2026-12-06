@@ -421,10 +421,12 @@ fn build_fun_section(
     let share = |n: i32| {
         (messages_sent > 0).then(|| (n as f64 / messages_sent as f64 * 100.0).round() / 100.0)
     };
+    // 1 = Monday, as `favorite_weekday`.
     let weekday = |d: i32| {
+        const KEYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
         temporal
             .by_weekday
-            .get(&d.to_string())
+            .get(KEYS[d as usize - 1])
             .copied()
             .unwrap_or(0)
     };
@@ -777,8 +779,8 @@ mod tests {
         by_week.insert("2025-W02".to_string(), 7);
 
         let mut by_weekday = HashMap::new();
-        by_weekday.insert("1".to_string(), 4);
-        by_weekday.insert("2".to_string(), 6);
+        by_weekday.insert("Mon".to_string(), 4);
+        by_weekday.insert("Tue".to_string(), 6);
 
         let mut by_day = HashMap::new();
         by_day.insert("2025-01-15".to_string(), 5);
