@@ -60,17 +60,18 @@ fn start() {
     }));
 }
 
-/// Renders a stats JSON document as a report in `format` (`html` or `md`), with
-/// every section, as the CLI's `--full`.
+/// Renders a stats JSON document as a report in `format` (`html`, `md` or
+/// `card`), with every section, as the CLI's `--full`.
 #[wasm_bindgen]
 pub fn render_report(stats_json: &str, format: &str) -> Result<String, JsError> {
-    use my::commands::render::{html, md};
+    use my::commands::render::{card, html, md};
 
     let stats: my::stats::Stats = serde_json::from_str(stats_json)
         .context("Not a stats file")
         .map_err(js_err)?;
     match format {
         "html" => html::render(&stats, true),
+        "card" => card::render(&stats, true),
         _ => md::render(&stats, true),
     }
     .map_err(js_err)

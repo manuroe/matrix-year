@@ -52,7 +52,7 @@ user's homeserver               state, crypto, event-cache and media stores
 | Emoji (SAS) verification | Shared `sdk::verify_with_sas`: the CLI and the web app only differ in how they show the emojis and cancel |
 | Crawl: discovery, per-room pagination, stats | Shared code |
 | Crawl DB (`db.sqlite`), `decision` | Not ported. Only the rule for never-crawled rooms applies: rooms whose latest event predates the window are skipped. Each run re-reads the window, from the IndexedDB event cache for events fetched before |
-| Render | Shared `render::html` (shown in a sandboxed iframe) and `render::md`, both in full mode; `render_report` in `web/src/lib.rs` |
+| Render | Shared `render::html` (shown in a sandboxed iframe), `render::md` and `render::card` (share card download), in full mode; `render_report` in `web/src/lib.rs` |
 | `status`, `reset`, multi-account | Not yet |
 | SDK logs (`sdk_logs/sdk.log`) | None: no tracing subscriber is installed. Panics go to the console |
 

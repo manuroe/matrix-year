@@ -50,6 +50,7 @@ function showReport(statsJson) {
   download("dl-stats", statsJson, "application/json", `stats-${key}.json`);
   download("dl-html", html, "text/html", `${name}.html`);
   download("dl-md", md, "text/markdown", `${name}.md`);
+  download("dl-card", render_report(statsJson, "card"), "image/svg+xml", `${name}.svg`);
   $("report-period").textContent =
     type === "life" ? "All time" : `${type[0].toUpperCase()}${type.slice(1)} ${key}`;
 
