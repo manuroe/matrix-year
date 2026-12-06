@@ -37,7 +37,7 @@ Examples:
     my login
     my 2026                          # Crawl + render year 2026
     my 2026 --output reports         # With custom output directory
-    my 2026 --full                   # Extended stats too
+    my 2026 --formats md,html --full # Both formats, extended stats too
     my crawl 2026-03 --user-id @me:example.org
     my render --stats examples/stats/example-stats.json
 
@@ -52,7 +52,7 @@ Usage:
 
 Options:
     --stats <path>       Path to stats JSON file (required)
-    --formats <list>     Comma-separated formats. Only md exists (default)
+    --formats <list>     Comma-separated formats: md (default), html
     --output <dir>       Output directory (default: current directory)
     --full               Also render extended stats: DM/public/private room
                          counts, messages by room type, most reacted
@@ -60,7 +60,7 @@ Options:
 
 Examples:
     my render --stats examples/stats/example-stats.json
-    my render --stats examples/stats/example-stats.json --formats md
+    my render --stats examples/stats/example-stats.json --formats md,html
     my render --stats examples/stats/example-stats.json --full
     my render --stats stats.json --output reports";
 
@@ -114,12 +114,12 @@ enum Commands {
         #[arg(long)]
         user_id: Option<String>,
     },
-    /// Render reports from stats files (md)
+    /// Render reports from stats files (md, html)
     Render {
         /// Path to JSON stats file
         #[arg(long)]
         stats: PathBuf,
-        /// Comma-separated formats. Only md exists (default).
+        /// Comma-separated formats: md (default), html.
         #[arg(long, default_value = "")]
         formats: String,
         /// Output directory (defaults to current directory)
@@ -142,7 +142,7 @@ struct WindowArgs {
     /// Matrix user id (optional). If omitted, prompts for selection.
     #[arg(long)]
     user_id: Option<String>,
-    /// Comma-separated formats. Only md exists (default).
+    /// Comma-separated formats: md (default), html.
     #[arg(long, default_value = "")]
     formats: String,
     /// Output directory (defaults to current directory).
@@ -341,6 +341,7 @@ fn render_stats(
     for format in formats {
         let report = match format {
             "md" => commands::render::md::render(stats, full)?,
+            "html" => commands::render::html::render(stats, full)?,
             _ => {
                 eprintln!("⚠ Unknown format '{}', skipped", format);
                 continue;

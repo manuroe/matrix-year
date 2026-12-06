@@ -56,7 +56,7 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 - `src/main.rs` — clap CLI, window shorthand, render dispatch, stats file writing.
 - `src/commands/<cmd>` — one module per command; grow a file into a folder when it needs submodules.
 - `src/commands/crawl/` — `discovery` (sliding sync), `decision` (skip/paginate per room), `pagination`, `stats_builder`.
-- `src/commands/render/` — one file per format; only `md` exists.
+- `src/commands/render/` — one file per format: `md`, `html`. `html` reuses `md` helpers (`format_number`, `scope_label`, `fun_facts`, …).
 - `src/sdk.rs` — `client_builder()` + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
 - `src/stats.rs` — `Stats` types mirroring the schema.
 
@@ -88,7 +88,7 @@ cargo test --all-features
 After stats or renderer changes, regenerate examples and review the diff:
 
 ```bash
-for f in examples/stats/*.json; do cargo run -q -- render --stats "$f" --full --output examples/output; done
+for f in examples/stats/*.json; do cargo run -q -- render --stats "$f" --formats md,html --full --output examples/output; done
 ```
 
 Live login/E2EE integration test (needs a real account in `.env`, from `.env.template`):
@@ -107,7 +107,7 @@ Live login/E2EE integration test (needs a real account in `.env`, from `.env.tem
 
 Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
 
-- Renderers `html`, `gif` (only `md` exists; no `json` renderer: the stats file is the JSON output); renderer themes.
+- Renderer `gif` (`md` and `html` exist; no `json` renderer: the stats file is the JSON output); renderer themes.
 - Stats cache in SQLite (`stats.sqlite`) instead of recomputing on every crawl.
 - `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).
 - `my crawl --until <date>`.

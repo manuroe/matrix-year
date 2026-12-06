@@ -564,7 +564,8 @@ fn render_threads(output: &mut String, threads: &Threads) {
     }
 }
 
-fn render_fun(output: &mut String, fun: &Fun) {
+/// Fun facts present in `fun`, as (emoji, label, value). Shared with the html renderer.
+pub(super) fn fun_facts(fun: &Fun) -> Vec<(&'static str, &'static str, String)> {
     let count = |n: Option<i32>, what: &str| n.map(|n| format!("{} {what}", format_number(n)));
     let percent = |f: Option<f64>| f.map(|f| format!("{:.0}%", f * 100.0));
     let days = |n: Option<i32>| {
@@ -605,20 +606,26 @@ fn render_fun(output: &mut String, fun: &Fun) {
         ),
         ("🔐", "Encrypted messages", percent(fun.encrypted_share)),
     ];
-    let lines: Vec<_> = lines
+    lines
         .into_iter()
-        .filter_map(|(emoji, label, value)| value.map(|v| format!("- {emoji} **{label}:** {v}\n")))
-        .collect();
-    if lines.is_empty() {
+        .filter_map(|(emoji, label, value)| value.map(|v| (emoji, label, v)))
+        .collect()
+}
+
+fn render_fun(output: &mut String, fun: &Fun) {
+    let facts = fun_facts(fun);
+    if facts.is_empty() {
         return;
     }
 
     output.push_str("### 🎪 Fun Facts\n");
-    output.extend(lines);
+    for (emoji, label, value) in facts {
+        output.push_str(&format!("- {emoji} **{label}:** {value}\n"));
+    }
     output.push('\n');
 }
 
-fn scope_label(scope: &Scope) -> String {
+pub(super) fn scope_label(scope: &Scope) -> String {
     if let Some(label) = &scope.label {
         return label.clone();
     }
@@ -632,7 +639,7 @@ fn scope_label(scope: &Scope) -> String {
     }
 }
 
-fn scope_phrase(scope: &Scope) -> String {
+pub(super) fn scope_phrase(scope: &Scope) -> String {
     if let Some(label) = &scope.label {
         return label.clone();
     }
@@ -647,7 +654,7 @@ fn scope_phrase(scope: &Scope) -> String {
 }
 
 /// Format a number with thousand separators (raw integers, no abbreviation)
-fn format_number(n: i32) -> String {
+pub(super) fn format_number(n: i32) -> String {
     let is_negative = n < 0;
     // Work with absolute value as i64 to safely handle i32::MIN
     let abs_str = (n as i64).abs().to_string();

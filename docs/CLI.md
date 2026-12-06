@@ -47,7 +47,7 @@ my <window> [--user-id <@alice:example.org>] [--formats <list>] [--output <dir>]
 
 **Options:**
 - `--user-id <@alice:example.org>` — (Optional) Target a specific account. If omitted, prompts for selection.
-- `--formats <list>` — Comma-separated list of formats. Defaults to `md`, the only format implemented; unknown formats are skipped with a warning.
+- `--formats <list>` — Comma-separated list of formats: `md` (default) and `html`. Unknown formats are skipped with a warning.
 - `--output <dir>` — Output directory for generated reports. Defaults to current directory.
 - `--full` — Also render extended stats (see [Render modes](#render-modes)). Off by default.
 
@@ -77,7 +77,7 @@ my 2026 --user-id @alice:example.org --output reports
 
 Crawl and render specific formats:
 ```bash
-my 2026 --formats md
+my 2026 --formats md,html
 my 2026 --formats md --output reports
 ```
 
@@ -237,14 +237,14 @@ my render --stats <path> [--formats <list>] [--output <dir>] [--full]
 
 **Options:**
 - `--stats <path>` — (Required) Path to JSON stats file. The stats file contains all necessary metadata (scope, window, account info).
-- `--formats <list>` — Comma-separated list of formats. Defaults to `md`, the only format implemented; unknown formats are skipped with a warning.
+- `--formats <list>` — Comma-separated list of formats: `md` (default) and `html`. Unknown formats are skipped with a warning.
 - `--output <dir>` — Output directory for generated reports. Defaults to current directory.
 - `--full` — Also render extended stats (see [Render modes](#render-modes)). Off by default.
 
 **Behavior:**
 - Loads stats from the provided file path.
-- Generates reports in requested formats (currently only `md` is implemented).
-- Filenames are auto-generated based on scope from the stats file:
+- Generates reports in requested formats: `md` (Markdown) and `html` (one self-contained page laid out like an annual report: inline CSS and SVG charts, no script, no external fonts or images; follows the system light/dark setting and prints cleanly).
+- Filenames are auto-generated based on scope from the stats file, with the format as extension (`.md`, `.html`):
   - Year: `my-year-2026.md`
   - Month: `my-month-2026-03.md`
   - Week: `my-week-2026-W12.md`
@@ -265,7 +265,7 @@ my render --stats examples/stats/example-stats.json --output reports
 
 Render specific formats:
 ```bash
-my render --stats examples/stats/example-stats.json --formats md
+my render --stats examples/stats/example-stats.json --formats md,html
 ```
 
 Render different windows:
@@ -292,6 +292,7 @@ The stats file always holds everything; the mode only changes what the report sh
 - [examples/output/my-week-2026-W12.md](examples/output/my-week-2026-W12.md)
 - [examples/output/my-day-2026-03-15.md](examples/output/my-day-2026-03-15.md)
 - [examples/output/my-life.md](examples/output/my-life.md)
+- Each has an `.html` twin, e.g. [examples/output/my-year-2026.html](examples/output/my-year-2026.html)
 
 ---
 
