@@ -133,9 +133,11 @@ progress { display: block; width: 100%; height: 8px; margin: 10px 0 6px; border:
 progress::-webkit-progress-bar { background: var(--soft); }
 progress::-webkit-progress-value { background: var(--accent); }
 progress::-moz-progress-bar { background: var(--accent); }
-.roomlog { list-style: none; padding: 0; margin: 16px 0 0; columns: 2; column-gap: 28px; font-size: 0.88rem; }
-.roomlog li { padding: 4px 0; border-bottom: 1px solid var(--line); break-inside: avoid; display: flex; justify-content: space-between; gap: 8px; }
-.roomlog li::after { content: "✓"; color: var(--accent); }
+.roomlog { list-style: none; padding: 0; margin: 16px 0 0; font-size: 0.88rem; }
+.roomlog li { padding: 6px 0; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.roomlog li > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.roomlog progress { flex-basis: 100%; height: 4px; margin: 2px 0 0; }
+#room-failed { margin: 0; }
 .roomlog li.failed { color: var(--warn); }
 .roomlog li.failed::after { content: "✗"; color: var(--warn); }
 

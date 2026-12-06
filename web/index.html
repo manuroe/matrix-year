@@ -53,7 +53,7 @@
 
         <div id="verify" class="panel" hidden>
           <h2>Confirm your identity</h2>
-          <p class="lede">To read your encrypted messages.</p>
+          <p class="lede">To count your encrypted messages.</p>
           <div class="stack">
             <button type="button" id="verify-device">Use another device</button>
             <button type="button" id="verify-key" class="quiet">Enter recovery key</button>
@@ -89,13 +89,14 @@
               </select>
             </label>
             <label class="field" id="which"><span>Which</span><input name="window" type="number" required min="1970" max="2099"></label>
-            <button>Read my rooms</button>
+            <button>Scan my rooms</button>
           </form>
           <div id="crawl-progress" hidden>
             <div class="row spread"><strong id="crawl-title"></strong><span class="note num" id="crawl-count"></span></div>
             <progress id="crawl-bar"></progress>
-            <p class="note">Room names show on this screen only. Closing this tab stops the reading; the next run reads again, mostly from what this browser already stored.</p>
+            <p class="note">Keep this tab open.</p>
             <ul class="roomlog" id="room-log"></ul>
+            <ul class="roomlog" id="room-failed"></ul>
           </div>
         </div>
 

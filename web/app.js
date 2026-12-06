@@ -288,28 +288,85 @@ $("crawl").addEventListener("submit", (ev) => {
   const scope = kind.value === "life" ? "life" : which.value.trim();
   run(async () => {
     status("Syncing room list…");
-    $("crawl-title").textContent = `Reading your rooms for ${kind.value === "life" ? "all time" : scope}`;
+    $("crawl-title").textContent = `Scanning your rooms for ${kind.value === "life" ? "all time" : scope}`;
     $("crawl-count").textContent = "";
     $("crawl-bar").removeAttribute("value");
     $("room-log").replaceChildren();
+    $("room-failed").replaceChildren();
     $("crawl-progress").hidden = false;
-    // ponytail: lib.rs reports finished rooms only (name, or "✗ name (error)").
-    // Rooms being read and rooms skipped as quiet need more callback events.
-    const stats = await session.crawl(scope, (done, total, message) => {
-      status("");
-      $("crawl-count").textContent = `${done} of ${total}`;
-      $("crawl-bar").max = total;
-      $("crawl-bar").value = done;
-      const li = document.createElement("li");
-      const failed = message.startsWith("✗ ");
-      li.textContent = failed ? message.slice(2) : message;
-      li.classList.toggle("failed", failed);
-      $("room-log").append(li);
-    });
-    showReport(stats);
-    status(`✓ Crawled ${scope}`);
+    // Like the CLI: one bar for the rooms, then the rooms in progress, each
+    // with how far back it got towards the window start, then failures.
+    const rooms = roomList();
+    const timer = setInterval(rooms.render, 250);
+    try {
+      const stats = await session.crawl(scope, (progress) => {
+        status("");
+        $("crawl-count").textContent = `${progress.done} of ${progress.total} rooms`;
+        $("crawl-bar").max = Math.max(progress.total, 1);
+        $("crawl-bar").value = progress.done;
+        rooms.update(progress);
+      });
+      showReport(stats);
+      status(`✓ Scanned ${scope}`);
+    } finally {
+      clearInterval(timer);
+    }
   });
 });
+
+// The rooms in progress. A room shows once in progress for SHOW_AFTER_MS:
+// most finish at once and would make the list bounce. Rows update in place.
+const SHOW_AFTER_MS = 1000;
+function roomList() {
+  let last;
+  const rows = new Map(); // room id → { since, li }
+  function render() {
+    if (!last) return;
+    const now = performance.now();
+    const ids = new Set(last.rooms.map((room) => room.id));
+    for (const [id, row] of rows) {
+      if (ids.has(id)) continue;
+      row.li?.remove();
+      rows.delete(id);
+    }
+    for (const room of last.rooms) {
+      let row = rows.get(room.id);
+      if (!row) rows.set(room.id, (row = { since: now }));
+      if (now - row.since < SHOW_AFTER_MS) continue;
+      row.li ??= $("room-log").appendChild(roomRow());
+      fillRoom(row.li, room, last.window_start);
+    }
+    $("room-failed").replaceChildren(
+      ...last.failed.map((text) => {
+        const li = document.createElement("li");
+        li.className = "failed";
+        li.textContent = text;
+        return li;
+      }),
+    );
+  }
+  return { render, update: (progress) => ((last = progress), render()) };
+}
+
+// A room in progress: its name, events seen and the oldest date reached, with
+// a bar from its newest event back to the window start (none for all time).
+const day = (ts) => new Date(ts).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+function roomRow() {
+  const li = document.createElement("li");
+  const reached = document.createElement("span");
+  reached.className = "note num";
+  li.append(document.createElement("span"), reached, document.createElement("progress"));
+  return li;
+}
+function fillRoom(li, { name, oldest_ts, newest_ts, events }, start) {
+  const [label, reached, bar] = li.children;
+  label.textContent = name;
+  reached.textContent = oldest_ts ? `${events} events · back to ${day(oldest_ts)}` : "starting…";
+  bar.hidden = !(start != null && oldest_ts && newest_ts > start);
+  if (bar.hidden) return;
+  bar.max = newest_ts - start;
+  bar.value = Math.min(newest_ts - oldest_ts, bar.max);
+}
 
 $("logout").addEventListener("click", () => {
   if (!confirm(`Log out ${session.user_id}? This removes this device and its data from this browser.`)) return;

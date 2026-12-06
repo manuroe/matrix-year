@@ -164,6 +164,13 @@ encryption sync sends the queued `m.key.verification.done`. Incoming requests
 are never accepted (`VerificationRequest::accept` is in `clippy.toml`) and
 cross-signing and backup are never set up or reset.
 
+## Scan
+
+"Scan my rooms" runs the crawl (`Session.crawl`). The screen shows one bar for
+the rooms, live, then the rooms in progress for over a second (most finish at
+once and would make the list bounce), each with how far back it got, then
+failures.
+
 ## Aurora findings
 
 [Aurora](https://github.com/element-hq/aurora) (commit `4c0fd94`, Oct 2026) is
@@ -235,7 +242,7 @@ failed login. A restore error deletes nothing.
 5. **Polite client**: the same pagination, `MAX_CONCURRENCY` and SDK backoff.
    Rooms unchanged since the last crawl of the window come from the room
    cache; the others are re-read from the persistent event cache, and the
-   network only fills gaps. Crawls run only on a click.
+   network only fills gaps. Scans run only on a click ("Scan my rooms").
 6. **Only the homeserver**: no analytics, fonts, CDNs or remote images; the CSP
    enforces it. The site's own files come from GitHub Pages. With OAuth, the
    browser also talks to the authorization server the homeserver advertises
@@ -302,9 +309,9 @@ MAS server:
    request disappears).
 5. Reload: the session is restored without logging in. In DevTools,
    localStorage `matrix-year-session` has an `oauth_client_id`.
-6. Token refresh: crawl a long window (a year) so the crawl outlasts the
-   access token (MAS's default is 5 minutes), or wait that long and crawl. The
-   crawl must not fail with `M_UNKNOWN_TOKEN`; `access_token` and
+6. Token refresh: scan a long window (a year) so the scan outlasts the
+   access token (MAS's default is 5 minutes), or wait that long and scan. The
+   scan must not fail with `M_UNKNOWN_TOKEN`; `access_token` and
    `refresh_token` in `matrix-year-session` change. Reload: the session still
    restores.
 7. Log out: Element's and MAS's session lists lose the `matrix-year` session;
@@ -317,7 +324,7 @@ Password-only server:
    field when only the server was entered. Log in.
 2. If asked, verify, once with the recovery key and, on another login, with
    emojis (as above). The device then shows as verified in Element.
-3. Crawl a short window (a day or a week), then a longer one. A second crawl of
+3. Scan a short window (a day or a week), then a longer one. A second scan of
    the same window should send few requests and skip the unchanged rooms. If the server issues refresh
    tokens, `refresh_token` in `matrix-year-session` is set and changes after a
    refresh.
