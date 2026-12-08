@@ -282,7 +282,7 @@ impl EventProcessor<'_> {
                         .or_insert(0) += 1;
                     *stats
                         .by_weekday
-                        .entry(dt.weekday().number_from_monday().to_string())
+                        .entry(dt.weekday().to_string()) // "Mon" … "Sun"
                         .or_insert(0) += 1;
                     *stats.by_day.entry(day.clone()).or_insert(0) += 1;
                     *stats
