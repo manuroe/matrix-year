@@ -14,26 +14,6 @@ const ROOM_NAME_WIDTH: usize = 38;
 /// Called with (room_name, oldest_ts, newest_ts, total_events).
 pub type ProgressCallback = Box<dyn Fn(&str, Option<i64>, Option<i64>, usize)>;
 
-/// Formats a completed room result on a single line.
-///
-/// Example output: `Element iOS (OLD)                         12 events · 5 from you`
-/// `total_events` counts the events inside the crawl window.
-pub fn format_completed_room(room_name: &str, total_events: usize, user_events: usize) -> String {
-    let unit = if total_events == 1 { "event" } else { "events" };
-    let from_you = if user_events > 0 {
-        format!(" · {} from you", user_events)
-    } else {
-        String::new()
-    };
-    format!(
-        "{} {:>5} {}{}",
-        truncate_middle(room_name, ROOM_NAME_WIDTH),
-        total_events,
-        unit,
-        from_you
-    )
-}
-
 /// Progress tracking for the entire crawl operation.
 ///
 /// Manages the overall progress bar and creates room-level progress bars.
@@ -178,29 +158,5 @@ mod tests {
         let progress = CrawlProgress::new(5);
         let _callback = progress.make_callback("Test Room".to_string());
         // Callback should be callable without panicking
-    }
-
-    #[test]
-    fn test_format_completed_room_basic() {
-        let out = super::format_completed_room("Room", 123, 0);
-        assert!(out.starts_with("Room"));
-        assert!(out.ends_with("123 events"));
-    }
-
-    #[test]
-    fn test_format_completed_room_singular_with_user_events() {
-        let out = super::format_completed_room("Room", 1, 1);
-        assert!(out.ends_with("1 event · 1 from you"));
-    }
-
-    #[test]
-    fn test_format_completed_room_aligns_wide_names() {
-        // Emoji take 2 columns: names are padded by display width, not chars.
-        let plain = super::format_completed_room("ab", 1, 0);
-        let emoji = super::format_completed_room("🚀", 1, 0);
-        assert_eq!(
-            unicode_width::UnicodeWidthStr::width(plain.as_str()),
-            unicode_width::UnicodeWidthStr::width(emoji.as_str())
-        );
     }
 }
