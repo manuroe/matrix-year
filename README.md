@@ -22,6 +22,13 @@ Examples of stats:
 
 > **Note:** `my` also supports monthly, weekly, daily, and life-to-date reports. See [examples/](examples/) for sample outputs.
 
+## 🔒 Private by design
+
+- **Read-only**: `my` reads your rooms to count them. It never sends messages, reactions, read receipts or typing, never shows you online, and never changes your encryption setup.
+- **Local**: your data stays on your machine, or in your browser for the web app. `my` talks to your homeserver only: no telemetry, no third-party service.
+- **Counts only**: reports hold numbers and charts, no message text or media. Room names show, to you.
+- **Logout** removes `my`'s device from your account and deletes its local data.
+
 ## 🛠️ Build & install
 
 Requirements:
@@ -61,6 +68,10 @@ my render --stats .my/accounts/<account>/stats-2026.json --output reports
 ```
 
 Full reference: [docs/CLI.md](docs/CLI.md).
+
+## 🌐 Web app
+
+The same login, crawl and report run in the browser, as a static site: see [docs/web.md](docs/web.md). Sign in with your user ID or server; the tab then talks to your homeserver only, and keeps what it reads in encrypted browser storage.
 
 ## 📐 Stable stats model
 

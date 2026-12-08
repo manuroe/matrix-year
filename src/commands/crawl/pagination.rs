@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::types::{DetailedPaginationStats, FunCounters, RoomCrawlStats};
+use crate::sdk::SdkResultExt;
 
 /// Batch size for event pagination (events per fetch).
 /// Determined by Matrix SDK and server limits.
@@ -35,6 +36,7 @@ pub async fn setup_event_cache(
         .context("Event cache is disabled")?
         .room(room.room_id())
         .await
+        .anyhow()
         .context("Failed to get event cache")?;
 
     Ok((room_event_cache, drop_handles))
@@ -120,7 +122,7 @@ where
 
     // Events already in the cache first. Unlike paginated batches, they don't
     // stop the crawl at the window start.
-    for event in room_event_cache.events().await?.iter() {
+    for event in room_event_cache.events().await.anyhow()?.iter() {
         processor.process(&mut stats, event);
     }
 
@@ -128,6 +130,7 @@ where
         let outcome = pagination
             .run_backwards_once(PAGINATION_BATCH_SIZE as u16)
             .await
+            .anyhow()
             .context("Pagination failed")?;
 
         // Mark as fully crawled but still process these final events
