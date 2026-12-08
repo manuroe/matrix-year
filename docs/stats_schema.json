@@ -240,6 +240,41 @@
       }
     },
 
+    "threads": {
+      "type": "object",
+      "required": ["messages"],
+      "additionalProperties": false,
+      "properties": {
+        "messages": { "type": "integer", "minimum": 0 },
+        "share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "started": { "type": "integer", "minimum": 0 },
+        "replied_in": { "type": "integer", "minimum": 0 },
+        "replies_received": { "type": "integer", "minimum": 0 },
+        "busiest_thread": {
+          "type": "object",
+          "required": ["permalink", "replies"],
+          "additionalProperties": false,
+          "properties": {
+            "permalink": { "type": "string", "format": "uri" },
+            "replies": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "top_rooms": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["messages", "permalink"],
+            "additionalProperties": false,
+            "properties": {
+              "name": { "type": ["string", "null"] },
+              "messages": { "type": "integer", "minimum": 0 },
+              "permalink": { "type": "string", "format": "uri" }
+            }
+          }
+        }
+      }
+    },
+
     "fun": {
       "type": "object",
       "additionalProperties": false,
@@ -252,7 +287,6 @@
         "longest_message_chars": { "type": "integer", "minimum": 0 },
         "average_message_chars": { "type": "integer", "minimum": 0 },
         "replies_sent": { "type": "integer", "minimum": 0 },
-        "thread_messages": { "type": "integer", "minimum": 0 },
         "edits": { "type": "integer", "minimum": 0 },
         "images_sent": { "type": "integer", "minimum": 0 },
         "videos_sent": { "type": "integer", "minimum": 0 },

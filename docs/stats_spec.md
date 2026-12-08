@@ -158,7 +158,7 @@ Rules:
 - `dm_rooms`, `public_rooms`, `private_rooms` are **extended fields**
 - Extended fields:
   - Must be present in stats if computable
-  - May be omitted by renderers in non-`full` modes
+  - Rendered only in `full` mode (see Render modes, §7)
 - `peaks` groups the strongest activity per period; include only the granularities that make sense for the scope (e.g., `year`/`month`/`hour` for `life`, `week`/`day`/`hour` for `month` scope)
 - `peaks.hour.date` is mandatory and must provide the calendar date of that hour (local time)
 - Room counts must be consistent with `rooms.total`
@@ -223,7 +223,7 @@ Rules for `messages_by_room_type` (recommended):
 - Keys: `dm`, `private`, `public` (integers ≥ 0)
 - A room is a `dm` as Element X counts it: listed in the account's `m.direct` and with at most 2 active members (`DmRoomDefinition::TwoMembers`); otherwise `public` if its join rule is public, else `private`
 - Sum must equal `summary.messages_sent`
-- Renderers may omit this in non-`full` modes
+- Rendered only in `full` mode (see Render modes, §7)
 
 Rules for `top`:
 - Includes **DM**, **private**, and **public** rooms
@@ -269,7 +269,7 @@ Rules:
   - Must reference **messages sent by the account**
   - `permalink` must be a valid matrix.to URL
   - No message content, event IDs, or timestamps are exposed
-- Renderers may omit `top_messages` outside of `full` mode
+- `top_messages` is rendered only in `full` mode (see Render modes, §7)
 
 ---
 
@@ -280,7 +280,7 @@ Describes rooms **created by the account during the year**.
 
 This section contains **counts only**. No room identifiers or names are ever included.
 
-Stats may be rendered only in `full` mode.
+This section is rendered only in `full` mode (see Render modes, §7).
 
 ```json
 "created_rooms": {
@@ -300,7 +300,58 @@ Rules:
 ---
 
 
-### 8. Fun
+### 8. Threads
+
+Describes the account's activity in threads (`m.thread` relations) during the window.
+
+```json
+"threads": {
+  "messages": 140,
+  "share": 0.03,
+  "started": 12,
+  "replied_in": 31,
+  "replies_received": 96,
+  "busiest_thread": {
+    "permalink": "https://matrix.to/#/!roomid:example.org/$rootid",
+    "replies": 42
+  },
+  "top_rooms": [
+    {
+      "name": "Project X",
+      "messages": 60,
+      "permalink": "https://matrix.to/#/!roomid:example.org"
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `messages` | Messages sent by the account in threads |
+| `share` | `messages` / `summary.messages_sent` (0–1, 2 decimals) |
+| `started` | Messages sent by the account in the window that became a thread root with at least one reply in the window |
+| `replied_in` | Threads the account sent at least one message in |
+| `replies_received` | Messages from others in the threads counted in `started` |
+| `busiest_thread` | Thread with the most replies (from anyone) among those counted in `started` or `replied_in`; ties go to the smallest permalink |
+| `top_rooms` | Rooms ranked by the account's thread messages, descending, top 5; ties go to the smallest room ID |
+
+Rules:
+- The section is omitted when `messages` and `started` are both zero; other counts of zero are omitted
+- A thread reply is a message (as counted in `summary.messages_sent`) whose `m.relates_to` has `rel_type: m.thread`; edits and reactions inside threads are not replies
+- Counts cover undecryptable messages too: the thread relation of an encrypted event stays in clear text
+- `busiest_thread.permalink` points at the thread root, like `reactions.top_messages`: no content, no timestamp
+- `top_rooms` entries follow `rooms.top` rules (room names may be omitted)
+
+Limits (polite, incremental crawl: see AGENTS.md golden rules 1 and 5):
+- Counted from the room timeline the crawl already paginates (`/messages` returns in-thread events). No `/threads` or `/relations` request, no thread subscription
+- Only replies inside the window count: replies after the window end are not seen, and a root older than the window start is not known to be the account's, so it counts in `replied_in` but not in `started`
+- Server-side thread summaries (`unsigned.m.relations.m.thread`) are not used: they count replies of all time and are frozen at fetch time in the local store
+- Redacted thread messages lose their relation and are not counted
+
+---
+
+
+### 9. Fun
 
 Optional, playful statistics about the user's own messages in the window.
 
@@ -314,7 +365,6 @@ Optional, playful statistics about the user's own messages in the window.
   "longest_message_chars": 1024,
   "average_message_chars": 58,
   "replies_sent": 812,
-  "thread_messages": 140,
   "edits": 96,
   "images_sent": 64,
   "videos_sent": 5,
@@ -337,7 +387,6 @@ Optional, playful statistics about the user's own messages in the window.
 | `longest_message_chars` | Longest decrypted text, notice or emote body, in characters, reply fallback removed |
 | `average_message_chars` | Average length of those bodies, rounded |
 | `replies_sent` | Messages with an `m.in_reply_to` relation (outside threads) |
-| `thread_messages` | Messages with an `m.thread` relation seen in the room timeline |
 | `edits` | `m.replace` events sent, including undecryptable ones |
 | `images_sent`, `videos_sent`, `audio_sent`, `files_sent` | Decrypted messages by `msgtype` |
 | `reactions_given` | `m.reaction` events sent |
@@ -348,7 +397,7 @@ Optional, playful statistics about the user's own messages in the window.
 Rules:
 - All fields are optional; counts of zero are omitted, shares are present whenever `messages_sent > 0`
 - Shares are rounded to 2 decimals
-- Content-based fields (`*_chars`, media counts, replies, threads) only cover messages this device could decrypt
+- Content-based fields (`*_chars`, media counts, replies) only cover messages this device could decrypt
 - Message lengths are aggregates: no body ever reaches the stats file
 
 ---
@@ -381,6 +430,21 @@ Renderers:
 - Consume only the stats object defined here
 - Must not require raw events
 - Must gracefully handle missing sections
+
+### Render modes
+
+Renderers support two modes. The stats file is the same in both; the mode only changes what is shown.
+
+- **Minimal** (default): core stats only.
+- **`full`** (`--full`): core stats plus the extended stats:
+  - `summary.dm_rooms`, `summary.public_rooms`, `summary.private_rooms`
+  - `rooms.messages_by_room_type`
+  - `reactions.top_messages`
+  - the whole `created_rooms` section
+
+Every other field is core. Summary, Rooms, Reactions and Created Rooms in §4 mark these fields; this list is authoritative.
+
+The `card` renderer (a shareable summary SVG) shows a few core counts only and no names, room names or user ID, so both modes give the same card.
 
 ---
 

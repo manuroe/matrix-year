@@ -7,9 +7,11 @@
 From your Matrix account, `my` generates:
 
 - 📄 **Markdown report**
+- 🌐 **HTML report** (one self-contained page with charts: `--formats md,html`)
+- 🖼️ **Share card** (one 1080×1920 SVG with counts only, safe to post: `--formats card`)
 - 📊 **JSON stats**
 
-HTML and GIF recaps are planned.
+GIF recaps are planned.
 
 Examples of stats:
 - Messages sent, active days, peak periods

@@ -25,6 +25,12 @@ Your most active rooms:
 | 2 | [Project X](https://matrix.to/#/!jkl012:example.org) | 150 | 24.1 |
 | 3 | [Family](https://matrix.to/#/!ghi789:example.org) | 120 | 19.3 |
 
+Messages by room type:
+
+- 👥 **DMs:** 240 (39%)
+- 🔒 **Private rooms:** 220 (35%)
+- 🌐 **Public rooms:** 160 (26%)
+
 ### 🏗️ Rooms You Created
 You created **1** rooms this month.
 
@@ -78,6 +84,21 @@ You made people smile with **140** reactions on your messages!
 | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- | -- |
 | 32 | 0 | 0 | 0 | 0 | 0 | 52 | 60 | 70 | 74 | 50 | 0 |
 
+### 🧵 Threads
+- 💬 **Thread messages:** 38 (6% of your messages)
+- 🌱 **Threads started:** 4
+- 🙋 **Threads replied in:** 9
+- 📨 **Replies to your threads:** 27
+- 🔥 **Busiest thread:** [18 replies](https://matrix.to/#/!jkl012:example.org/$thread2)
+
+Your most threaded rooms:
+
+| Rank | Name | Thread messages |
+| ---- | ---- | --------------- |
+| 1 | [Project X](https://matrix.to/#/!jkl012:example.org) | 22 |
+| 2 | [Friends](https://matrix.to/#/!abc123:example.org) | 12 |
+| 3 | [Family](https://matrix.to/#/!ghi789:example.org) | 4 |
+
 ### 🎪 Fun Facts
 - 🔥 **Longest streak:** 6 days
 - 🏝️ **Longest break:** 3 days
@@ -87,7 +108,6 @@ You made people smile with **140** reactions on your messages!
 - 📝 **Longest message:** 840 characters
 - 📏 **Average message:** 51 characters
 - ↩️ **Replies:** 104 sent
-- 🧵 **Thread messages:** 38 sent
 - ✏️ **Edits:** 37 made
 - 🖼️ **Images:** 18 sent
 - 🎬 **Videos:** 2 sent

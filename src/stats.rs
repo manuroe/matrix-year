@@ -25,6 +25,8 @@ pub struct Stats {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_rooms: Option<CreatedRooms>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub threads: Option<Threads>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fun: Option<Fun>,
 }
 
@@ -203,6 +205,36 @@ pub struct CreatedRooms {
     pub private_rooms: Option<i32>,
 }
 
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Threads {
+    /// User messages sent in threads.
+    pub messages: i32,
+    /// Share of the user's messages sent in threads, 0 to 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub share: Option<f64>,
+    /// Threads rooted at one of the user's messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started: Option<i32>,
+    /// Threads the user sent at least one message in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replied_in: Option<i32>,
+    /// Replies from others in threads the user started.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replies_received: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub busiest_thread: Option<BusiestThread>,
+    /// Rooms ranked by the user's thread messages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub top_rooms: Option<Vec<RoomEntry>>,
+}
+
+/// Thread with the most replies among those the user started or replied in.
+#[derive(Debug, Deserialize, Serialize)]
+pub struct BusiestThread {
+    pub permalink: String,
+    pub replies: i32,
+}
+
 #[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
 pub struct Fun {
     /// Most consecutive days with at least one message.
@@ -228,8 +260,6 @@ pub struct Fun {
     pub average_message_chars: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replies_sent: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub thread_messages: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edits: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -360,7 +390,7 @@ mod tests {
 
         // Verify the loaded stats
         let stats = result.unwrap();
-        assert_eq!(stats.schema_version, 2);
+        assert_eq!(stats.schema_version, 3);
         assert_eq!(stats.scope.kind, ScopeKind::Year);
         assert_eq!(stats.scope.key, "2026");
     }
@@ -372,7 +402,7 @@ mod tests {
 
         // Missing 'scope' field
         let invalid_stats = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "generated_at": "2025-12-31",
             "account": {
                 "user_id": "@test:example.org",
@@ -407,7 +437,7 @@ mod tests {
 
         // Invalid date format
         let invalid_stats = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "not-a-date",
             "account": {
@@ -438,7 +468,7 @@ mod tests {
 
         // Negative messages_sent
         let invalid_stats = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {
@@ -466,7 +496,7 @@ mod tests {
 
         // Extra field in account object
         let invalid_stats = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {
@@ -498,7 +528,7 @@ mod tests {
 
         // Percentage > 100
         let invalid_stats = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "scope": {"type": "year", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {
@@ -539,7 +569,7 @@ mod tests {
 
         // Invalid scope type
         let invalid_stats = json!({
-            "schema_version": 2,
+            "schema_version": 3,
             "scope": {"type": "invalid", "key": "2025"},
             "generated_at": "2025-12-31",
             "account": {

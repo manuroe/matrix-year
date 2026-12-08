@@ -37,6 +37,8 @@ Examples:
     my login
     my 2026                          # Crawl + render year 2026
     my 2026 --output reports         # With custom output directory
+    my 2026 --formats md,html --full # Both formats, extended stats too
+    my 2026 --formats card           # Shareable SVG card, counts only
     my crawl 2026-03 --user-id @me:example.org
     my render --stats examples/stats/example-stats.json
 
@@ -47,16 +49,23 @@ const HELP_RENDER: &str = "\
 Render reports from stats files
 
 Usage:
-    my render --stats <path> [--formats <list>] [--output <dir>]
+    my render --stats <path> [--formats <list>] [--output <dir>] [--full]
 
 Options:
     --stats <path>       Path to stats JSON file (required)
-    --formats <list>     Comma-separated formats. Only md exists (default)
+    --formats <list>     Comma-separated formats: md (default), html, card
+                         (card: shareable 1080x1920 SVG with counts only,
+                         no room names or user ID)
     --output <dir>       Output directory (default: current directory)
+    --full               Also render extended stats: DM/public/private room
+                         counts, messages by room type, most reacted
+                         messages, rooms you created
 
 Examples:
     my render --stats examples/stats/example-stats.json
-    my render --stats examples/stats/example-stats.json --formats md
+    my render --stats examples/stats/example-stats.json --formats md,html
+    my render --stats examples/stats/example-stats.json --formats card
+    my render --stats examples/stats/example-stats.json --full
     my render --stats stats.json --output reports";
 
 #[derive(Parser)]
@@ -109,17 +118,20 @@ enum Commands {
         #[arg(long)]
         user_id: Option<String>,
     },
-    /// Render reports from stats files (md)
+    /// Render reports from stats files (md, html, card)
     Render {
         /// Path to JSON stats file
         #[arg(long)]
         stats: PathBuf,
-        /// Comma-separated formats. Only md exists (default).
+        /// Comma-separated formats: md (default), html, card.
         #[arg(long, default_value = "")]
         formats: String,
         /// Output directory (defaults to current directory)
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Also render extended stats (stats_spec "full" mode)
+        #[arg(long)]
+        full: bool,
     },
     /// Crawl and render for a time window (shorthand: my 2026)
     #[command(external_subcommand)]
@@ -134,12 +146,15 @@ struct WindowArgs {
     /// Matrix user id (optional). If omitted, prompts for selection.
     #[arg(long)]
     user_id: Option<String>,
-    /// Comma-separated formats. Only md exists (default).
+    /// Comma-separated formats: md (default), html, card.
     #[arg(long, default_value = "")]
     formats: String,
     /// Output directory (defaults to current directory).
     #[arg(short, long)]
     output: Option<PathBuf>,
+    /// Also render extended stats (stats_spec "full" mode).
+    #[arg(long)]
+    full: bool,
 }
 
 fn main() -> Result<()> {
@@ -214,8 +229,9 @@ fn main() -> Result<()> {
                 stats,
                 formats,
                 output,
+                full,
             } => {
-                handle_render(stats, formats, output)?;
+                handle_render(stats, formats, output, full)?;
                 return Ok(());
             }
             Commands::Window(args) => {
@@ -227,7 +243,13 @@ fn main() -> Result<()> {
                 argv.extend(args);
                 let parsed = WindowArgs::try_parse_from(argv)?;
 
-                handle_window(parsed.window, parsed.user_id, parsed.formats, parsed.output)?;
+                handle_window(
+                    parsed.window,
+                    parsed.user_id,
+                    parsed.formats,
+                    parsed.output,
+                    parsed.full,
+                )?;
                 return Ok(());
             }
         }
@@ -242,6 +264,7 @@ fn handle_window(
     user_id_flag: Option<String>,
     formats: String,
     output: Option<PathBuf>,
+    full: bool,
 ) -> Result<()> {
     let mut selector = account_selector::AccountSelector::new()?;
     let accounts = selector.select_accounts(user_id_flag.as_ref().cloned(), false)?;
@@ -283,19 +306,29 @@ fn handle_window(
     println!("📊 Stats: {}", stats_path.display());
 
     let output_dir = output.unwrap_or_else(|| PathBuf::from("."));
-    render_stats(&stats, &output_dir, &formats)?;
+    render_stats(&stats, &output_dir, &formats, full)?;
 
     Ok(())
 }
 
-fn handle_render(stats_path: PathBuf, formats: String, output: Option<PathBuf>) -> Result<()> {
+fn handle_render(
+    stats_path: PathBuf,
+    formats: String,
+    output: Option<PathBuf>,
+    full: bool,
+) -> Result<()> {
     let stats = stats::Stats::load_from_file(&stats_path)?;
     let output_dir = output.unwrap_or_else(|| PathBuf::from("."));
-    render_stats(&stats, &output_dir, &formats)?;
+    render_stats(&stats, &output_dir, &formats, full)?;
     Ok(())
 }
 
-fn render_stats(stats: &stats::Stats, output_dir: &Path, formats_arg: &str) -> Result<()> {
+fn render_stats(
+    stats: &stats::Stats,
+    output_dir: &Path,
+    formats_arg: &str,
+    full: bool,
+) -> Result<()> {
     std::fs::create_dir_all(output_dir).with_context(|| {
         format!(
             "Failed to create output directory: {}",
@@ -310,29 +343,54 @@ fn render_stats(stats: &stats::Stats, output_dir: &Path, formats_arg: &str) -> R
     };
 
     for format in formats {
-        match format {
-            "md" => {
-                let markdown = commands::render::md::render(stats)?;
-                let filename = default_md_filename(stats);
-                let output_path = output_dir.join(filename);
-                std::fs::write(&output_path, markdown)?;
-                println!("📄 Report: {}", output_path.display());
-            }
+        let (report, extension) = match format {
+            "md" => (commands::render::md::render(stats, full)?, "md"),
+            "html" => (commands::render::html::render(stats, full)?, "html"),
+            "card" => (commands::render::card::render(stats, full)?, "svg"),
             _ => {
                 eprintln!("⚠ Unknown format '{}', skipped", format);
+                continue;
             }
-        }
+        };
+        let output_path = output_dir.join(default_filename(stats, extension));
+        std::fs::write(&output_path, report)
+            .with_context(|| format!("Failed to write report: {}", output_path.display()))?;
+        println!("📄 Report: {}", output_path.display());
     }
 
     Ok(())
 }
 
-fn default_md_filename(stats: &stats::Stats) -> String {
+fn default_filename(stats: &stats::Stats, extension: &str) -> String {
     match stats.scope.kind {
-        stats::ScopeKind::Year => format!("my-year-{}.md", stats.scope.key),
-        stats::ScopeKind::Month => format!("my-month-{}.md", stats.scope.key),
-        stats::ScopeKind::Week => format!("my-week-{}.md", stats.scope.key),
-        stats::ScopeKind::Day => format!("my-day-{}.md", stats.scope.key),
-        stats::ScopeKind::Life => "my-life.md".to_string(),
+        stats::ScopeKind::Year => format!("my-year-{}.{extension}", stats.scope.key),
+        stats::ScopeKind::Month => format!("my-month-{}.{extension}", stats.scope.key),
+        stats::ScopeKind::Week => format!("my-week-{}.{extension}", stats.scope.key),
+        stats::ScopeKind::Day => format!("my-day-{}.{extension}", stats.scope.key),
+        stats::ScopeKind::Life => format!("my-life.{extension}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn full_flag_is_off_by_default() {
+        let args = WindowArgs::try_parse_from(["window", "2026"]).unwrap();
+        assert!(!args.full);
+        let args = WindowArgs::try_parse_from(["window", "2026", "--full"]).unwrap();
+        assert!(args.full);
+
+        let cli = Cli::try_parse_from(["my", "render", "--stats", "s.json"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Render { full: false, .. })
+        ));
+        let cli = Cli::try_parse_from(["my", "render", "--stats", "s.json", "--full"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Render { full: true, .. })
+        ));
     }
 }
