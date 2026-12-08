@@ -10,35 +10,53 @@
 /// - **discovery**: Room list sync via sliding sync
 /// - **pagination**: Event backward pagination and aggregation
 /// - **progress**: Progress reporting and UI
-use anyhow::{Context, Result};
+///
+/// The web app (web/) shares the room-level crawl (`discovery`, `crawl_room`,
+/// `stats_builder`); the account loop, `db`, `decision` and `progress` are CLI only.
+#[cfg(not(target_family = "wasm"))]
+use anyhow::Context;
+use anyhow::Result;
+#[cfg(not(target_family = "wasm"))]
 use futures_util::StreamExt;
+#[cfg(not(target_family = "wasm"))]
 use std::collections::HashMap;
+#[cfg(not(target_family = "wasm"))]
 use std::path::Path;
 
+#[cfg(not(target_family = "wasm"))]
 use crate::account_selector::AccountSelector;
+use crate::sdk::SdkResultExt;
+#[cfg(not(target_family = "wasm"))]
 use crate::stats;
+#[cfg(not(target_family = "wasm"))]
 use crate::window::WindowScope;
 
+#[cfg(not(target_family = "wasm"))]
 pub mod db;
 pub mod types;
 pub use types::RoomCrawlStats;
 
+#[cfg(not(target_family = "wasm"))]
 mod decision;
+#[cfg(not(target_family = "wasm"))]
 use decision::{record_skipped_virgin_rooms, select_rooms_to_crawl};
 
-mod discovery;
+pub mod discovery;
+#[cfg(not(target_family = "wasm"))]
 use discovery::{fetch_room_list_via_sliding_sync, setup_account};
 
 mod pagination;
 
+#[cfg(not(target_family = "wasm"))]
 pub mod progress;
 
 pub mod stats_builder;
+#[cfg(not(target_family = "wasm"))]
 use progress::CrawlProgress;
 
 /// Maximum number of rooms to crawl concurrently.
 /// Balances throughput against server load.
-const MAX_CONCURRENCY: usize = 8;
+pub const MAX_CONCURRENCY: usize = 8;
 
 /// Main entry point for the crawl command.
 ///
@@ -51,6 +69,7 @@ const MAX_CONCURRENCY: usize = 8;
 ///
 /// * `window` - Time window specification (e.g., "2025", "2025-03", "life")
 /// * `user_id_flag` - Optional Matrix user ID to restrict crawling to one account
+#[cfg(not(target_family = "wasm"))]
 pub async fn run(
     window: String,
     user_id_flag: Option<String>,
@@ -90,6 +109,7 @@ pub async fn run(
 /// 6. Aggregates room statistics into account-level Stats
 ///
 /// Returns the computed Stats for the account.
+#[cfg(not(target_family = "wasm"))]
 async fn crawl_account(
     account_id: &str,
     account_dir: &Path,
@@ -184,6 +204,7 @@ async fn crawl_account(
 /// Updates the database after each room completes.
 ///
 /// Returns tuple of (success_count, error_count, room_stats_inputs).
+#[cfg(not(target_family = "wasm"))]
 async fn crawl_rooms_parallel(
     rooms: Vec<matrix_sdk::Room>,
     window_scope: &WindowScope,
@@ -298,6 +319,7 @@ async fn crawl_rooms_parallel(
 /// Sets up pagination and delegates to the pagination module.
 /// Collects detailed statistics for stats aggregation.
 /// Returns the room, result, room type, detailed stats, and optional spinner handle.
+#[cfg(not(target_family = "wasm"))]
 async fn crawl_single_room(
     room: matrix_sdk::Room,
     window_start_ts: Option<i64>,
@@ -328,6 +350,36 @@ async fn crawl_single_room(
         eprintln!("⚠ Failed to mark room {} as InProgress: {}", room_id, e);
     }
 
+    let (stats_res, detailed_stats, room_type) = crawl_room(
+        &room,
+        window_start_ts,
+        window_end_ts,
+        &user_id,
+        &room_name,
+        &*progress_callback,
+    )
+    .await;
+
+    (room, stats_res, room_type, detailed_stats, spinner)
+}
+
+/// Crawls one room for the window: pulls its keys from the key backup,
+/// paginates it and classifies it. Shared with the web app.
+pub async fn crawl_room<F>(
+    room: &matrix_sdk::Room,
+    window_start_ts: Option<i64>,
+    window_end_ts: i64,
+    user_id: &str,
+    room_name: &str,
+    progress_callback: F,
+) -> (
+    Result<RoomCrawlStats>,
+    Option<types::DetailedPaginationStats>,
+    Option<RoomType>,
+)
+where
+    F: Fn(&str, Option<i64>, Option<i64>, usize),
+{
     // Pull this room's keys from the user's existing key backup so its history
     // decrypts. Read-only; a no-op when no backup key was imported at login.
     if room.encryption_state().is_encrypted() {
@@ -338,41 +390,38 @@ async fn crawl_single_room(
             .download_room_keys_for_room(room.room_id())
             .await
         {
-            tracing::warn!("Key backup download failed for {}: {:#}", room_id, e);
+            tracing::warn!("Key backup download failed for {}: {:#}", room.room_id(), e);
         }
     }
 
     // Setup event cache and collect detailed stats (single pagination)
     // Note: Keep drop_handles alive throughout pagination to maintain cache subscription
-    let room_event_cache_res = pagination::setup_event_cache(&room).await;
+    let room_event_cache_res = pagination::setup_event_cache(room).await;
 
-    let (stats_res, detailed_stats, room_type) =
-        if let Ok((room_event_cache, _drop_handles)) = room_event_cache_res {
-            // Call the unified pagination function that collects both basic and detailed stats
-            match pagination::paginate_and_collect_detailed_stats(
-                &room,
-                &room_event_cache,
-                window_start_ts,
-                window_end_ts,
-                &user_id,
-                &room_name,
-                None, // No initial newest event - start from current
-                None, // No initial newest ts
-                &*progress_callback,
-            )
-            .await
-            {
-                Ok((crawl_stats, detailed)) => {
-                    let room_type = classify_room_type(&room).await.ok();
-                    (Ok(crawl_stats), Some(detailed), room_type)
-                }
-                Err(e) => (Err(e), None, None),
+    if let Ok((room_event_cache, _drop_handles)) = room_event_cache_res {
+        // Call the unified pagination function that collects both basic and detailed stats
+        match pagination::paginate_and_collect_detailed_stats(
+            room,
+            &room_event_cache,
+            window_start_ts,
+            window_end_ts,
+            user_id,
+            room_name,
+            None, // No initial newest event - start from current
+            None, // No initial newest ts
+            progress_callback,
+        )
+        .await
+        {
+            Ok((crawl_stats, detailed)) => {
+                let room_type = classify_room_type(room).await.ok();
+                (Ok(crawl_stats), Some(detailed), room_type)
             }
-        } else {
-            (Err(room_event_cache_res.unwrap_err()), None, None)
-        };
-
-    (room, stats_res, room_type, detailed_stats, spinner)
+            Err(e) => (Err(e), None, None),
+        }
+    } else {
+        (Err(room_event_cache_res.unwrap_err()), None, None)
+    }
 }
 
 /// Room classification (DM, public, private).
@@ -393,7 +442,7 @@ pub enum RoomType {
 async fn classify_room_type(room: &matrix_sdk::Room) -> Result<RoomType> {
     use matrix_sdk::ruma::events::room::join_rules::JoinRule;
 
-    if room.compute_is_dm().await? {
+    if room.compute_is_dm().await.anyhow()? {
         return Ok(RoomType::Dm);
     }
 

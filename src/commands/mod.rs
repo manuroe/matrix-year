@@ -1,6 +1,10 @@
 pub mod crawl;
+#[cfg(not(target_family = "wasm"))]
 pub mod login;
+#[cfg(not(target_family = "wasm"))]
 pub mod logout;
 pub mod render;
+#[cfg(not(target_family = "wasm"))]
 pub mod reset;
+#[cfg(not(target_family = "wasm"))]
 pub mod status;

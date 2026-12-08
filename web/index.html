@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <!-- Golden rule 6: only this site's own files; network to the homeserver only.
+       form-action 'none' keeps the password out of the URL if app.js fails to load.
+       'unsafe-inline' styles: the html report (in a sandboxed srcdoc iframe, which inherits
+       this policy) carries its CSS inline. Scripts stay blocked. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>my — Matrix recap</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <div id="home">
+    <header class="appbar">
+      <span class="wordmark">matrix-year</span>
+      <span class="row">
+        <span id="account" hidden><strong id="user-id"></strong> <button type="button" id="logout" class="link">Log out</button></span>
+        <label class="link file">Open a stats file <input type="file" id="stats-file" accept=".json,application/json"></label>
+      </span>
+    </header>
+
+    <main class="screen">
+        <form id="login" class="panel" hidden>
+          <h1>Your year on Matrix</h1>
+          <p class="lede">Read-only. Stays in this browser.</p>
+          <label class="field"><span>User ID or server</span><input name="id" required autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="@alice:example.org"></label>
+          <button>Continue</button>
+        </form>
+
+        <div id="oauth" class="panel" hidden>
+          <h2>Sign in</h2>
+          <div class="row">
+            <button type="button" id="oauth-start">Open login page</button>
+            <button type="button" id="oauth-cancel" class="live quiet" hidden>Cancel</button>
+            <button type="button" class="back quiet">Back</button>
+          </div>
+        </div>
+
+        <form id="password" class="panel" hidden>
+          <h2>Sign in</h2>
+          <label class="field"><span>Username</span><input name="user" required autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+          <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+          <div class="row">
+            <button>Sign in</button>
+            <button type="button" class="back quiet">Back</button>
+          </div>
+        </form>
+
+        <div id="verify" class="panel" hidden>
+          <h2>Confirm your identity</h2>
+          <p class="lede">To read your encrypted messages.</p>
+          <div class="stack">
+            <button type="button" id="verify-device">Use another device</button>
+            <button type="button" id="verify-key" class="quiet">Enter recovery key</button>
+          </div>
+          <p class="note"><button type="button" id="skip" class="link">Skip</button> · encrypted messages won't be counted</p>
+        </div>
+
+        <form id="recovery" class="panel" hidden>
+          <h2>Enter recovery key</h2>
+          <label class="field"><span>Recovery key</span><input name="key" type="password" required autocomplete="off" class="mono"></label>
+          <div class="row">
+            <button>Continue</button>
+            <button type="button" id="recovery-back" class="quiet">Back</button>
+          </div>
+        </form>
+
+        <div id="sas" hidden>
+          <h2 id="sas-title"></h2>
+          <p class="lede" id="sas-text"></p>
+          <ol id="sas-emojis"></ol>
+          <div class="row">
+            <button type="button" id="sas-match" class="live" hidden>They match</button>
+            <button type="button" id="sas-mismatch" class="live quiet" hidden>They don't match</button>
+            <button type="button" id="sas-cancel" class="live quiet">Cancel</button>
+          </div>
+        </div>
+
+        <div id="session" hidden>
+          <form id="crawl" class="row bottom">
+            <label class="field"><span>Period</span>
+              <select name="kind">
+                <option value="year">Year</option><option value="month">Month</option><option value="week">Week</option><option value="day">Day</option><option value="life">All time</option>
+              </select>
+            </label>
+            <label class="field" id="which"><span>Which</span><input name="window" type="number" required min="1970" max="2099"></label>
+            <button>Read my rooms</button>
+          </form>
+          <div id="crawl-progress" hidden>
+            <div class="row spread"><strong id="crawl-title"></strong><span class="note num" id="crawl-count"></span></div>
+            <progress id="crawl-bar"></progress>
+            <p class="note">Room names show on this screen only. Closing this tab stops the reading; the next run reads again, mostly from what this browser already stored.</p>
+            <ul class="roomlog" id="room-log"></ul>
+          </div>
+        </div>
+
+        <p id="status" role="status">Loading…</p>
+        <p id="origin-warning" class="callout" hidden>Shared <code>github.io</code> origin: other sites of its owner could read your session.</p>
+    </main>
+  </div>
+
+  <section id="report-view" hidden>
+    <div class="report-bar">
+      <span class="row"><button type="button" id="report-close" class="quiet">← Back</button> <strong>Report</strong> <span id="report-period"></span></span>
+      <span class="row">
+        <details id="downloads" class="menu">
+          <summary>Download</summary>
+          <div><a id="dl-stats">Stats JSON</a><a id="dl-html">HTML report</a><a id="dl-md">Markdown report</a><a id="dl-card">Share card (SVG)</a></div>
+        </details>
+      </span>
+    </div>
+    <iframe id="report" sandbox title="Report"></iframe>
+  </section>
+</body>
+</html>

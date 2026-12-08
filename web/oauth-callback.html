@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- The OAuth 2.0 redirect URI: the homeserver's login page sends the popup here.
+       Its own script and the app's style.css only (no inline script or style); it
+       loads nothing else. style-src 'self' only styles the page, should it stay open. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+  <!-- The URL carries the authorization code: never send it as a referrer. -->
+  <meta name="referrer" content="no-referrer">
+  <title>my — logging in</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="oauth-callback.js"></script>
+</head>
+<body class="callback">
+  <h1>Logging in…</h1>
+  <p>You can close this window.</p>
+</body>
+</html>

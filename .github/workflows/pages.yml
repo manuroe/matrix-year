@@ -1,0 +1,75 @@
+# Builds the web app (web/, see docs/web.md) on every push and pull request,
+# and publishes it to GitHub Pages from main.
+#
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+
+name: Web app
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: web
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
+      - name: Clippy (wasm)
+        run: cargo clippy -p my-web --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Build
+        run: wasm-pack build web --target web --release --no-typescript
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site/pkg
+          cp web/index.html web/app.js web/style.css web/oauth-callback.html web/oauth-callback.js _site/
+          cp web/pkg/my_web.js web/pkg/my_web_bg.wasm _site/pkg/
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

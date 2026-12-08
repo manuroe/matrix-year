@@ -2505,6 +2505,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "gloo-utils",
+ "growable-bloom-filter",
  "hkdf",
  "js-sys",
  "matrix-sdk-base",
@@ -2730,6 +2731,23 @@ dependencies = [
  "unicode-width",
  "url",
  "whoami",
+]
+
+[[package]]
+name = "my-web"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures-util",
+ "js-sys",
+ "matrix-sdk",
+ "my",
+ "serde",
+ "serde_json",
+ "url",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
 ]
 
 [[package]]
