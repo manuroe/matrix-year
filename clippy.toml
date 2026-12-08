@@ -48,6 +48,9 @@ disallowed-methods = [
     { path = "matrix_sdk::Account::set_account_data", reason = "read-only: no account data" },
     { path = "matrix_sdk::Account::set_account_data_raw", reason = "read-only: no account data" },
     { path = "matrix_sdk::Client::set_presence", reason = "read-only: no presence" },
+    { path = "matrix_sdk::Room::subscribe_thread", reason = "read-only: no thread subscriptions" },
+    { path = "matrix_sdk::Room::subscribe_thread_if_needed", reason = "read-only: no thread subscriptions" },
+    { path = "matrix_sdk::Room::unsubscribe_thread", reason = "read-only: no thread subscriptions" },
     # User's E2EE setup
     { path = "matrix_sdk::encryption::Encryption::bootstrap_cross_signing", reason = "never touch the user's E2EE setup" },
     { path = "matrix_sdk::encryption::Encryption::bootstrap_cross_signing_if_needed", reason = "never touch the user's E2EE setup" },

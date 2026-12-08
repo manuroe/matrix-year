@@ -162,6 +162,47 @@ impl CreatedRoomMetrics {
     }
 }
 
+/// Thread activity across rooms (private).
+#[derive(Default)]
+struct ThreadAggregates {
+    messages: i32,
+    started: i32,
+    replied_in: i32,
+    replies_received: i32,
+    /// (replies, permalink) of each thread the user started or replied in.
+    threads: Vec<(i32, String)>,
+    /// (room ID, room name, user's thread messages) of rooms with any.
+    rooms: Vec<(String, Option<String>, i32)>,
+}
+
+impl ThreadAggregates {
+    fn record(&mut self, room: &RoomStatsInput) {
+        let mut room_messages = 0;
+        for (root, replies) in &room.stats.threads {
+            // The root is the user's only if it is in the window too
+            let started = room.stats.user_message_ids.contains_key(root);
+            if !started && replies.by_user == 0 {
+                continue;
+            }
+            room_messages += replies.by_user as i32;
+            self.replied_in += i32::from(replies.by_user > 0);
+            if started {
+                self.started += 1;
+                self.replies_received += (replies.total - replies.by_user) as i32;
+            }
+            self.threads.push((
+                replies.total as i32,
+                format!("https://matrix.to/#/{}/{}", room.room_id, root),
+            ));
+        }
+        if room_messages > 0 {
+            self.messages += room_messages;
+            self.rooms
+                .push((room.room_id.clone(), room.room_name.clone(), room_messages));
+        }
+    }
+}
+
 /// Coverage bounds tracking (private).
 struct CoverageBounds {
     oldest_ts: Option<i64>,
@@ -223,6 +264,7 @@ pub fn build_stats(
     let mut created_rooms = CreatedRoomMetrics::new();
     let mut coverage = CoverageBounds::new();
     let mut fun_counters = FunCounters::default();
+    let mut threads = ThreadAggregates::default();
     let mut lurking_rooms = 0;
 
     // Track room-level metrics for ranking
@@ -260,6 +302,8 @@ pub fn build_stats(
         if room_stats.room_created_by_user {
             created_rooms.record(room_input.room_type);
         }
+
+        threads.record(room_input);
 
         // Update coverage bounds and active dates
         coverage.update_from(room_stats);
@@ -301,6 +345,8 @@ pub fn build_stats(
     let (coverage_from, coverage_to, days_active) =
         compute_coverage_bounds(&coverage, window_scope)?;
 
+    let threads = build_threads_section(threads, messages_sent);
+
     let fun = build_fun_section(
         &fun_counters,
         lurking_rooms,
@@ -314,7 +360,7 @@ pub fn build_stats(
 
     // Build Stats struct
     let stats = Stats {
-        schema_version: 2,
+        schema_version: 3,
         scope: Scope {
             kind: window_scope.scope_type,
             key: window_scope.key.clone(),
@@ -356,6 +402,7 @@ pub fn build_stats(
         rooms: build_rooms_section(top_rooms, &room_types, active_rooms_count)?,
         reactions: build_reactions_section(top_emojis, top_messages, total_reactions)?,
         created_rooms: build_created_rooms_section(&created_rooms)?,
+        threads,
         fun,
     };
 
@@ -445,7 +492,6 @@ fn build_fun_section(
         average_message_chars: (counters.text_messages > 0)
             .then(|| (counters.text_chars as f64 / counters.text_messages as f64).round() as i32),
         replies_sent: count(counters.replies),
-        thread_messages: count(counters.thread_messages),
         edits: count(counters.edits),
         images_sent: count(counters.images),
         videos_sent: count(counters.videos),
@@ -462,6 +508,44 @@ fn build_fun_section(
         encrypted_share: share(counters.encrypted_messages as i32),
     };
     (fun != Fun::default()).then_some(fun)
+}
+
+/// Builds the Threads section of stats (private). None without thread activity.
+fn build_threads_section(threads: ThreadAggregates, messages_sent: i32) -> Option<Threads> {
+    if threads.messages == 0 && threads.started == 0 {
+        return None;
+    }
+    let count = |n: i32| (n > 0).then_some(n);
+    let mut rooms = threads.rooms;
+    // Ties go to the smallest room ID so the output is deterministic
+    rooms.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+
+    Some(Threads {
+        messages: threads.messages,
+        share: (messages_sent > 0)
+            .then(|| (threads.messages as f64 / messages_sent as f64 * 100.0).round() / 100.0),
+        started: count(threads.started),
+        replied_in: count(threads.replied_in),
+        replies_received: count(threads.replies_received),
+        // Ties go to the smallest permalink
+        busiest_thread: threads
+            .threads
+            .into_iter()
+            .max_by(|a, b| a.0.cmp(&b.0).then_with(|| b.1.cmp(&a.1)))
+            .map(|(replies, permalink)| BusiestThread { permalink, replies }),
+        top_rooms: (!rooms.is_empty()).then(|| {
+            rooms
+                .into_iter()
+                .take(5)
+                .map(|(room_id, name, messages)| RoomEntry {
+                    name,
+                    messages,
+                    percentage: None,
+                    permalink: format!("https://matrix.to/#/{}", room_id),
+                })
+                .collect()
+        }),
+    })
 }
 
 /// Weekday with the most messages; ties go to the earliest in the week.
@@ -769,6 +853,7 @@ fn compute_peaks(
 
 #[cfg(test)]
 mod tests {
+    use super::super::types::ThreadReplies;
     use super::*;
     use crate::stats::ScopeKind;
 
@@ -1111,6 +1196,75 @@ mod tests {
         assert_eq!(fun.lurking_rooms, Some(1));
         assert_eq!(fun.encrypted_share, Some(0.5));
         assert_eq!(fun.images_sent, None, "zero counts are omitted");
+    }
+
+    #[test]
+    fn test_build_stats_threads() {
+        let replies = |total, by_user| ThreadReplies { total, by_user };
+        let mut a = create_test_room_stats();
+        a.user_message_ids
+            .insert("$mine".to_string(), "!a:example.org".to_string());
+        a.threads.insert("$mine".to_string(), replies(3, 1));
+        a.threads.insert("$joined".to_string(), replies(5, 2));
+        a.threads.insert("$others".to_string(), replies(9, 0));
+        let mut b = create_test_room_stats();
+        b.threads.insert("$b".to_string(), replies(1, 1));
+
+        let rooms = [("!a:example.org", a), ("!b:example.org", b)]
+            .into_iter()
+            .map(|(id, stats)| RoomStatsInput {
+                room_id: id.to_string(),
+                room_name: None,
+                room_type: RoomType::Private,
+                stats,
+            })
+            .collect();
+        let stats = build_stats(
+            rooms,
+            "@user:example.org",
+            None,
+            None,
+            &create_test_window_scope(),
+            2,
+        )
+        .unwrap();
+
+        let threads = stats.threads.unwrap();
+        assert_eq!(threads.messages, 4);
+        assert_eq!(threads.share, Some(0.2));
+        assert_eq!(threads.started, Some(1));
+        assert_eq!(threads.replied_in, Some(3));
+        assert_eq!(threads.replies_received, Some(2));
+        let busiest = threads.busiest_thread.unwrap();
+        assert_eq!(busiest.replies, 5, "$others is not the user's thread");
+        assert_eq!(
+            busiest.permalink,
+            "https://matrix.to/#/!a:example.org/$joined"
+        );
+        let top: Vec<_> = threads
+            .top_rooms
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.permalink, r.messages))
+            .collect();
+        assert_eq!(
+            top,
+            [
+                ("https://matrix.to/#/!a:example.org".to_string(), 3),
+                ("https://matrix.to/#/!b:example.org".to_string(), 1),
+            ]
+        );
+
+        let none = build_stats(
+            vec![],
+            "@user:example.org",
+            None,
+            None,
+            &create_test_window_scope(),
+            0,
+        )
+        .unwrap();
+        assert!(none.threads.is_none());
     }
 
     #[test]

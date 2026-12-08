@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "scope": { "type": "day", "key": "2026-03-15" },
   "generated_at": "2026-03-16",
   "account": {
@@ -47,6 +47,29 @@
   "created_rooms": {
     "total": 0
   },
+  "threads": {
+    "messages": 4,
+    "share": 0.07,
+    "started": 1,
+    "replied_in": 2,
+    "replies_received": 3,
+    "busiest_thread": {
+      "permalink": "https://matrix.to/#/!abc123:example.org/$thread1",
+      "replies": 5
+    },
+    "top_rooms": [
+      {
+        "name": "Friends",
+        "messages": 3,
+        "permalink": "https://matrix.to/#/!abc123:example.org"
+      },
+      {
+        "name": "Family",
+        "messages": 1,
+        "permalink": "https://matrix.to/#/!ghi789:example.org"
+      }
+    ]
+  },
   "fun": {
     "longest_streak_days": 1,
     "favorite_weekday": "Sunday",
@@ -55,7 +78,6 @@
     "longest_message_chars": 380,
     "average_message_chars": 42,
     "replies_sent": 11,
-    "thread_messages": 4,
     "edits": 2,
     "images_sent": 3,
     "reactions_given": 9,

@@ -1,8 +1,22 @@
 use crate::stats::*;
 use anyhow::Result;
 
-/// Render stats to Markdown following md_report_layout.md
-pub fn render(stats: &Stats) -> Result<String> {
+/// Whether a breakdown by `unit` says something in a `scope` report: only units
+/// finer than the scope do (a month report has one month, a day one weekday).
+pub(super) fn finer(unit: ScopeKind, scope: &ScopeKind) -> bool {
+    let rank = |k: &ScopeKind| match k {
+        ScopeKind::Life => 0,
+        ScopeKind::Year => 1,
+        ScopeKind::Month => 2,
+        ScopeKind::Week => 3,
+        ScopeKind::Day => 4,
+    };
+    rank(&unit) > rank(scope)
+}
+
+/// Render stats to Markdown following md_report_layout.md.
+/// `full` adds the extended stats (stats_spec §7, Render modes).
+pub fn render(stats: &Stats, full: bool) -> Result<String> {
     let mut output = String::new();
 
     // 1. Title, metadata, and account details
@@ -14,6 +28,7 @@ pub fn render(stats: &Stats) -> Result<String> {
         &stats.summary,
         stats.coverage.days_active,
         &stats.scope,
+        full,
     );
 
     // 3. Rooms
@@ -23,17 +38,18 @@ pub fn render(stats: &Stats) -> Result<String> {
             rooms,
             stats.summary.messages_sent,
             &stats.scope,
+            full,
         );
     }
 
-    // 4. Created rooms
-    if let Some(ref created_rooms) = stats.created_rooms {
+    // 4. Created rooms (extended)
+    if let Some(created_rooms) = stats.created_rooms.as_ref().filter(|_| full) {
         render_created_rooms(&mut output, created_rooms, &stats.scope);
     }
 
     // 5. Reactions
     if let Some(ref reactions) = stats.reactions {
-        render_reactions(&mut output, reactions);
+        render_reactions(&mut output, reactions, full);
     }
 
     // 6. Activity
@@ -41,9 +57,14 @@ pub fn render(stats: &Stats) -> Result<String> {
         render_activity(&mut output, activity, &stats.scope, &stats.summary);
     }
 
-    // 7. Fun
+    // 7. Threads
+    if let Some(ref threads) = stats.threads {
+        render_threads(&mut output, threads);
+    }
+
+    // 8. Fun
     if let Some(ref fun) = stats.fun {
-        render_fun(&mut output, fun);
+        render_fun(&mut output, fun, &stats.scope.kind);
     }
 
     Ok(output)
@@ -102,7 +123,13 @@ fn render_header(output: &mut String, stats: &Stats) {
 
 // Coverage section intentionally removed from rendering; active days are shown in Summary.
 
-fn render_summary(output: &mut String, summary: &Summary, active_days: Option<i32>, scope: &Scope) {
+fn render_summary(
+    output: &mut String,
+    summary: &Summary,
+    active_days: Option<i32>,
+    scope: &Scope,
+    full: bool,
+) {
     output.push_str("### 📊 Summary\n");
     output.push_str(&format!(
         "- 💬 **Messages sent:** {}\n",
@@ -112,15 +139,15 @@ fn render_summary(output: &mut String, summary: &Summary, active_days: Option<i3
         output.push_str(&format!("- 🔥 **Active days:** {}\n", days));
     }
 
-    if let Some(dm_rooms) = summary.dm_rooms {
+    if let Some(dm_rooms) = summary.dm_rooms.filter(|_| full) {
         output.push_str(&format!("- 👥 **DM rooms:** {}\n", dm_rooms));
     }
 
-    if let Some(public_rooms) = summary.public_rooms {
+    if let Some(public_rooms) = summary.public_rooms.filter(|_| full) {
         output.push_str(&format!("- 🌐 **Public rooms:** {}\n", public_rooms));
     }
 
-    if let Some(private_rooms) = summary.private_rooms {
+    if let Some(private_rooms) = summary.private_rooms.filter(|_| full) {
         output.push_str(&format!("- 🔒 **Private rooms:** {}\n", private_rooms));
     }
 
@@ -135,11 +162,15 @@ fn render_summary(output: &mut String, summary: &Summary, active_days: Option<i3
     }
 }
 
-fn render_peak_activity(output: &mut String, summary: &Summary) {
+fn render_peak_activity(output: &mut String, summary: &Summary, scope: &ScopeKind) {
     let mut lines: Vec<String> = Vec::new();
 
     if let Some(peaks) = summary.peaks.as_ref() {
-        if let Some(ref year) = peaks.year {
+        if let Some(year) = peaks
+            .year
+            .as_ref()
+            .filter(|_| finer(ScopeKind::Year, scope))
+        {
             lines.push(format!(
                 "- 🗓️ **Peak year:** {} ({} messages)",
                 year.year,
@@ -147,7 +178,11 @@ fn render_peak_activity(output: &mut String, summary: &Summary) {
             ));
         }
 
-        if let Some(ref month) = peaks.month {
+        if let Some(month) = peaks
+            .month
+            .as_ref()
+            .filter(|_| finer(ScopeKind::Month, scope))
+        {
             lines.push(format!(
                 "- 📆 **Peak month:** {} ({} messages)",
                 month.month,
@@ -155,7 +190,11 @@ fn render_peak_activity(output: &mut String, summary: &Summary) {
             ));
         }
 
-        if let Some(ref week) = peaks.week {
+        if let Some(week) = peaks
+            .week
+            .as_ref()
+            .filter(|_| finer(ScopeKind::Week, scope))
+        {
             lines.push(format!(
                 "- 📅 **Peak week:** {} ({} messages)",
                 week.week,
@@ -163,7 +202,7 @@ fn render_peak_activity(output: &mut String, summary: &Summary) {
             ));
         }
 
-        if let Some(ref day) = peaks.day {
+        if let Some(day) = peaks.day.as_ref().filter(|_| finer(ScopeKind::Day, scope)) {
             lines.push(format!(
                 "- 📍 **Peak day:** {} ({} messages)",
                 day.day,
@@ -202,10 +241,14 @@ fn render_activity(output: &mut String, activity: &Activity, scope: &Scope, summ
     output.push_str("### 📈 Activity\n");
 
     // Peaks come first inside Activity
-    render_peak_activity(output, summary);
+    render_peak_activity(output, summary, &scope.kind);
 
     // By year (life scope)
-    if let Some(ref by_year) = activity.by_year {
+    if let Some(by_year) = activity
+        .by_year
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Year, &scope.kind))
+    {
         output.push_str("#### 📆 By year\n");
         output.push_str("| Year | Messages |\n");
         output.push_str("| ---- | -------- |\n");
@@ -305,7 +348,11 @@ fn render_activity(output: &mut String, activity: &Activity, scope: &Scope, summ
     }
 
     // By weekday - horizontal display
-    if let Some(ref by_weekday) = activity.by_weekday {
+    if let Some(by_weekday) = activity
+        .by_weekday
+        .as_ref()
+        .filter(|_| finer(ScopeKind::Day, &scope.kind))
+    {
         output.push_str("#### 📅 By weekday\n");
         output.push_str("| Mon | Tue | Wed | Thu | Fri | Sat | Sun |\n");
         output.push_str("| --- | --- | --- | --- | --- | --- | --- |\n");
@@ -347,7 +394,13 @@ fn render_activity(output: &mut String, activity: &Activity, scope: &Scope, summ
     }
 }
 
-fn render_rooms(output: &mut String, rooms: &Rooms, messages_sent: i32, _scope: &Scope) {
+fn render_rooms(
+    output: &mut String,
+    rooms: &Rooms,
+    messages_sent: i32,
+    _scope: &Scope,
+    full: bool,
+) {
     output.push_str("### 🏘️ Rooms\n");
     output.push_str(&format!(
         "You sent {} messages in **{}** rooms.\n\n",
@@ -384,9 +437,31 @@ fn render_rooms(output: &mut String, rooms: &Rooms, messages_sent: i32, _scope: 
             output.push('\n');
         }
     }
+
+    if let Some(split) = rooms.messages_by_room_type.as_ref().filter(|_| full) {
+        let parts = [
+            ("👥", "DMs", split.dm),
+            ("🔒", "Private rooms", split.private),
+            ("🌐", "Public rooms", split.public),
+        ];
+        let total: i32 = parts.iter().filter_map(|(_, _, n)| *n).sum();
+        if total > 0 {
+            output.push_str("Messages by room type:\n\n");
+            for (emoji, label, n) in parts {
+                if let Some(n) = n {
+                    output.push_str(&format!(
+                        "- {emoji} **{label}:** {} ({:.0}%)\n",
+                        format_number(n),
+                        n as f64 / total as f64 * 100.0
+                    ));
+                }
+            }
+            output.push('\n');
+        }
+    }
 }
 
-fn render_reactions(output: &mut String, reactions: &Reactions) {
+fn render_reactions(output: &mut String, reactions: &Reactions, full: bool) {
     output.push_str("### 😊 Reactions\n");
 
     if let Some(total) = reactions.total {
@@ -417,7 +492,7 @@ fn render_reactions(output: &mut String, reactions: &Reactions) {
     }
 
     // Top messages
-    if let Some(ref top_messages) = reactions.top_messages {
+    if let Some(top_messages) = reactions.top_messages.as_ref().filter(|_| full) {
         if !top_messages.is_empty() {
             output.push_str("**Most reacted messages**\n\n");
             output.push_str("| Rank | Link | Reactions |\n");
@@ -475,17 +550,83 @@ fn render_created_rooms(output: &mut String, created_rooms: &CreatedRooms, scope
     output.push('\n');
 }
 
-fn render_fun(output: &mut String, fun: &Fun) {
+fn render_threads(output: &mut String, threads: &Threads) {
+    output.push_str("### 🧵 Threads\n");
+    let share = threads
+        .share
+        .map(|f| format!(" ({:.0}% of your messages)", f * 100.0))
+        .unwrap_or_default();
+    output.push_str(&format!(
+        "- 💬 **Thread messages:** {}{share}\n",
+        format_number(threads.messages)
+    ));
+    let lines = [
+        ("🌱", "Threads started", threads.started),
+        ("🙋", "Threads replied in", threads.replied_in),
+        ("📨", "Replies to your threads", threads.replies_received),
+    ];
+    for (emoji, label, value) in lines {
+        if let Some(n) = value {
+            output.push_str(&format!("- {emoji} **{label}:** {}\n", format_number(n)));
+        }
+    }
+    if let Some(ref busiest) = threads.busiest_thread {
+        output.push_str(&format!(
+            "- 🔥 **Busiest thread:** [{} replies]({})\n",
+            format_number(busiest.replies),
+            busiest.permalink
+        ));
+    }
+    output.push('\n');
+
+    if let Some(ref top) = threads.top_rooms {
+        output.push_str("Your most threaded rooms:\n\n");
+        output.push_str("| Rank | Name | Thread messages |\n");
+        output.push_str("| ---- | ---- | --------------- |\n");
+        for (i, room) in top.iter().enumerate() {
+            let name = room.name.as_deref().unwrap_or("(unnamed room)");
+            output.push_str(&format!(
+                "| {} | [{}]({}) | {} |\n",
+                i + 1,
+                name,
+                room.permalink,
+                format_number(room.messages)
+            ));
+        }
+        output.push('\n');
+    }
+}
+
+/// Fun facts present in `fun`, as (emoji, label, value). Shared with the html renderer.
+pub(super) fn fun_facts(fun: &Fun, scope: &ScopeKind) -> Vec<(&'static str, &'static str, String)> {
     let count = |n: Option<i32>, what: &str| n.map(|n| format!("{} {what}", format_number(n)));
     let percent = |f: Option<f64>| f.map(|f| format!("{:.0}%", f * 100.0));
     let days = |n: Option<i32>| {
         n.map(|n| format!("{} day{}", format_number(n), if n == 1 { "" } else { "s" }))
     };
+    // Streaks, breaks and weekdays need more than one day.
+    let days_apart = finer(ScopeKind::Day, scope);
     let lines = [
-        ("🔥", "Longest streak", days(fun.longest_streak_days)),
-        ("🏝️", "Longest break", days(fun.longest_break_days)),
-        ("📅", "Favorite weekday", fun.favorite_weekday.clone()),
-        ("🛋️", "Weekend messages", percent(fun.weekend_share)),
+        (
+            "🔥",
+            "Longest streak",
+            days(fun.longest_streak_days).filter(|_| days_apart),
+        ),
+        (
+            "🏝️",
+            "Longest break",
+            days(fun.longest_break_days).filter(|_| days_apart),
+        ),
+        (
+            "📅",
+            "Favorite weekday",
+            fun.favorite_weekday.clone().filter(|_| days_apart),
+        ),
+        (
+            "🛋️",
+            "Weekend messages",
+            percent(fun.weekend_share).filter(|_| days_apart),
+        ),
         (
             "🦉",
             "Night owl (00:00–05:59)",
@@ -502,7 +643,6 @@ fn render_fun(output: &mut String, fun: &Fun) {
             count(fun.average_message_chars, "characters"),
         ),
         ("↩️", "Replies", count(fun.replies_sent, "sent")),
-        ("🧵", "Thread messages", count(fun.thread_messages, "sent")),
         ("✏️", "Edits", count(fun.edits, "made")),
         ("🖼️", "Images", count(fun.images_sent, "sent")),
         ("🎬", "Videos", count(fun.videos_sent, "sent")),
@@ -517,20 +657,26 @@ fn render_fun(output: &mut String, fun: &Fun) {
         ),
         ("🔐", "Encrypted messages", percent(fun.encrypted_share)),
     ];
-    let lines: Vec<_> = lines
+    lines
         .into_iter()
-        .filter_map(|(emoji, label, value)| value.map(|v| format!("- {emoji} **{label}:** {v}\n")))
-        .collect();
-    if lines.is_empty() {
+        .filter_map(|(emoji, label, value)| value.map(|v| (emoji, label, v)))
+        .collect()
+}
+
+fn render_fun(output: &mut String, fun: &Fun, scope: &ScopeKind) {
+    let facts = fun_facts(fun, scope);
+    if facts.is_empty() {
         return;
     }
 
     output.push_str("### 🎪 Fun Facts\n");
-    output.extend(lines);
+    for (emoji, label, value) in facts {
+        output.push_str(&format!("- {emoji} **{label}:** {value}\n"));
+    }
     output.push('\n');
 }
 
-fn scope_label(scope: &Scope) -> String {
+pub(super) fn scope_label(scope: &Scope) -> String {
     if let Some(label) = &scope.label {
         return label.clone();
     }
@@ -544,7 +690,7 @@ fn scope_label(scope: &Scope) -> String {
     }
 }
 
-fn scope_phrase(scope: &Scope) -> String {
+pub(super) fn scope_phrase(scope: &Scope) -> String {
     if let Some(label) = &scope.label {
         return label.clone();
     }
@@ -559,7 +705,7 @@ fn scope_phrase(scope: &Scope) -> String {
 }
 
 /// Format a number with thousand separators (raw integers, no abbreviation)
-fn format_number(n: i32) -> String {
+pub(super) fn format_number(n: i32) -> String {
     let is_negative = n < 0;
     // Work with absolute value as i64 to safely handle i32::MIN
     let abs_str = (n as i64).abs().to_string();
@@ -588,7 +734,7 @@ mod tests {
     #[test]
     fn render_fun_skips_missing_fields() {
         let mut output = String::new();
-        render_fun(&mut output, &Fun::default());
+        render_fun(&mut output, &Fun::default(), &ScopeKind::Year);
         assert_eq!(output, "");
 
         let fun = Fun {
@@ -596,10 +742,66 @@ mod tests {
             weekend_share: Some(0.25),
             ..Default::default()
         };
-        render_fun(&mut output, &fun);
+        render_fun(&mut output, &fun, &ScopeKind::Year);
         assert_eq!(
             output,
             "### 🎪 Fun Facts\n- 🔥 **Longest streak:** 1 day\n- 🛋️ **Weekend messages:** 25%\n\n"
         );
+    }
+
+    #[test]
+    fn render_threads_skips_missing_fields() {
+        let mut output = String::new();
+        render_threads(
+            &mut output,
+            &Threads {
+                messages: 1200,
+                share: Some(0.034),
+                started: None,
+                replied_in: Some(3),
+                replies_received: None,
+                busiest_thread: Some(BusiestThread {
+                    permalink: "https://matrix.to/#/!a:example.org/$t".to_string(),
+                    replies: 42,
+                }),
+                top_rooms: None,
+            },
+        );
+        assert_eq!(
+            output,
+            "### 🧵 Threads\n\
+             - 💬 **Thread messages:** 1,200 (3% of your messages)\n\
+             - 🙋 **Threads replied in:** 3\n\
+             - 🔥 **Busiest thread:** [42 replies](https://matrix.to/#/!a:example.org/$t)\n\n"
+        );
+    }
+
+    #[test]
+    fn extended_stats_only_in_full_mode() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/stats/example-stats.json");
+        let stats = Stats::load_from_file(&path).unwrap();
+        let minimal = render(&stats, false).unwrap();
+        let full = render(&stats, true).unwrap();
+
+        let extended = [
+            "DM rooms",
+            "Messages by room type",
+            "Most reacted messages",
+            "Rooms You Created",
+        ];
+        for text in extended {
+            assert!(!minimal.contains(text), "minimal has {text}");
+            assert!(full.contains(text), "full lacks {text}");
+        }
+        for core in [
+            "Messages sent",
+            "Your most active rooms",
+            "Top reactions",
+            "By hour",
+            "Fun Facts",
+        ] {
+            assert!(minimal.contains(core), "minimal lacks {core}");
+        }
     }
 }

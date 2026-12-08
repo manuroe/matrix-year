@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>My week on Matrix: 180 messages, 6 active days, 4 active rooms, 20:00 favorite hour, 👏 top reaction, 6 days longest streak</title>
+<defs>
+<radialGradient id="tl" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1150"><stop offset="0" stop-color="#7b2ff7"/><stop offset="1" stop-color="#7b2ff7" stop-opacity="0"/></radialGradient>
+<radialGradient id="br" gradientUnits="userSpaceOnUse" cx="1080" cy="1920" r="1150"><stop offset="0" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#2a0b45"/>
+<rect width="1080" height="1920" fill="url(#tl)"/>
+<rect width="1080" height="1920" fill="url(#br)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX · WEEK 2026-W12</text>
+<text font-size="128" font-weight="800" letter-spacing="-4"><tspan x="72" y="340">My week,</tspan><tspan x="72" y="470">wrapped.</tspan></text>
+<rect x="72" y="580" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="692" font-size="80" font-weight="800">180</text><text x="112" y="745" font-size="34" fill-opacity=".8">messages</text>
+<rect x="552" y="580" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="692" font-size="80" font-weight="800">6</text><text x="592" y="745" font-size="34" fill-opacity=".8">active days</text>
+<rect x="72" y="804" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="916" font-size="80" font-weight="800">4</text><text x="112" y="969" font-size="34" fill-opacity=".8">active rooms</text>
+<rect x="552" y="804" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="916" font-size="80" font-weight="800">20:00</text><text x="592" y="969" font-size="34" fill-opacity=".8">favorite hour</text>
+<rect x="72" y="1028" width="456" height="200" rx="36" fill-opacity=".1"/><text x="112" y="1140" font-size="80" font-weight="800">👏</text><text x="112" y="1193" font-size="34" fill-opacity=".8">top reaction</text>
+<rect x="552" y="1028" width="456" height="200" rx="36" fill-opacity=".1"/><text x="592" y="1140" font-size="80" font-weight="800">6 days</text><text x="592" y="1193" font-size="34" fill-opacity=".8">longest streak</text>
+<text x="72" y="1320" font-size="34" fill-opacity=".8">Messages by weekday</text>
+<rect x="92.1" y="1516.7" width="93.6" height="183.3" rx="8.0" fill-opacity=".38"/>
+<rect x="225.8" y="1466.7" width="93.6" height="233.3" rx="8.0" fill-opacity=".38"/>
+<rect x="359.5" y="1433.3" width="93.6" height="266.7" rx="8.0" fill-opacity=".38"/>
+<rect x="493.2" y="1400.0" width="93.6" height="300.0" rx="8.0" fill-opacity="1"/>
+<text x="540.0" y="1386.0" font-size="32" font-weight="700" text-anchor="middle">36</text>
+<rect x="626.9" y="1450.0" width="93.6" height="250.0" rx="8.0" fill-opacity=".38"/>
+<rect x="760.6" y="1516.7" width="93.6" height="183.3" rx="8.0" fill-opacity=".38"/>
+<rect x="894.3" y="1616.7" width="93.6" height="83.3" rx="8.0" fill-opacity=".38"/>
+<text x="72" y="1840" font-size="30" fill-opacity=".7">Made with matrix-year</text>
+</svg>

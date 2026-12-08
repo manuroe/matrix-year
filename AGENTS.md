@@ -30,6 +30,7 @@ homeserver → crawl (sliding sync + event cache) → SDK store → stats-<windo
 - **Raw events stay raw.** Events live only in the matrix-rust-sdk encrypted store. Crawl reads and aggregates them; it never rewrites or copies message content.
 - **Stats are derived.** Deterministic and recomputable from the SDK store. They hold aggregates only: no message bodies, media URLs, or per-message timestamps (see stats_spec §2).
 - **Stats spec is the contract.** A change to stats fields touches, together: `docs/stats_spec.md`, `docs/stats_schema.json`, `src/stats.rs`, `src/commands/crawl/stats_builder.rs`, the renderer, and `examples/`. Bump `schema_version` on schema change; no backward compatibility is kept.
+- **Render modes.** Every renderer takes `full: bool` (`--full`, off by default). Extended fields, listed in stats_spec §7 "Render modes", render only when it is true, in every format; a new extended field goes on that list. Committed examples are rendered with `--full`.
 - **Account isolation.** Each command acts on accounts chosen via `AccountSelector`; one account's code path never reads another account's dir.
 
 ## Data layout
@@ -55,7 +56,7 @@ Root is `$MY_DATA_DIR`, else `./.my` (relative to cwd, not `$HOME`). Account dir
 - `src/main.rs` — clap CLI, window shorthand, render dispatch, stats file writing.
 - `src/commands/<cmd>` — one module per command; grow a file into a folder when it needs submodules.
 - `src/commands/crawl/` — `discovery` (sliding sync), `decision` (skip/paginate per room), `pagination`, `stats_builder`.
-- `src/commands/render/` — one file per format; only `md` exists.
+- `src/commands/render/` — one file per format: `md`, `html`, `card` (shareable 1080×1920 SVG, `.svg` file; counts only, never room names, user ID or display name: it is meant to be posted publicly). `html` and `card` reuse `md` helpers (`format_number`, `scope_label`, `fun_facts`, …); `card` reuses `html::esc`.
 - `src/sdk.rs` — `client_builder()` + `stay_offline()`: every client is built and set up through them. `restore_client_for_account()`: the single entry for an authenticated client; also initialises logging.
 - `src/stats.rs` — `Stats` types mirroring the schema.
 
@@ -87,7 +88,7 @@ cargo test --all-features
 After stats or renderer changes, regenerate examples and review the diff:
 
 ```bash
-for f in examples/stats/*.json; do cargo run -q -- render --stats "$f" --output examples/output; done
+for f in examples/stats/*.json; do cargo run -q -- render --stats "$f" --formats md,html,card --full --output examples/output; done
 ```
 
 Live login/E2EE integration test (needs a real account in `.env`, from `.env.template`):
@@ -106,7 +107,7 @@ Live login/E2EE integration test (needs a real account in `.env`, from `.env.tem
 
 Planned in earlier docs; absent from code. Gaps here are expected, not bugs.
 
-- Renderers `html`, `gif` (only `md` exists; no `json` renderer: the stats file is the JSON output); renderer themes and minimal/`full` modes (stats_spec refers to `full` mode).
+- Renderer `gif` (`md`, `html` and `card` exist; no `json` renderer: the stats file is the JSON output); renderer themes.
 - Stats cache in SQLite (`stats.sqlite`) instead of recomputing on every crawl.
 - `my render` reading stats from local storage, without an explicit stats path (`--stats`, formerly `--json-stats`).
 - `my crawl --until <date>`.
