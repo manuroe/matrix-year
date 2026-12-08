@@ -15,13 +15,10 @@ use super::db;
 ///
 /// For **virgin rooms** (no metadata): crawl if the latest event is in/after the window start.
 ///
-/// For **known rooms**: Always crawl rooms that overlap with the window to recompute stats,
-/// but only fetch new events if:
-/// - The old end of coverage (reaching window start or room creation) is incomplete, OR
-/// - The new end (reaching window end) is incomplete
-///
-/// This means rooms are always reprocessed to regenerate stats from cached events,
-/// but network pagination only happens when coverage is incomplete.
+/// For **known rooms**: Always select rooms that overlap with the window: their stats are
+/// needed. `crawl_room` then takes them from the room cache (`room_cache`) when the room
+/// is unchanged since the last crawl of the window; otherwise it re-reads the window,
+/// from the SDK event cache, and the network only fills what is missing.
 ///
 /// Rooms are skipped entirely if they have no events overlapping the window (virgin rooms
 /// with latest event before window start, or known rooms with newest event before window start).
@@ -85,7 +82,7 @@ pub fn should_crawl_room(
         }
     }
 
-    // Room overlaps with window, always reprocess for stats
+    // Room overlaps with window: its stats are needed (from the room cache if unchanged)
     Ok(true)
 }
 

@@ -129,14 +129,22 @@ impl Session {
             .map_err(js_err)
     }
 
-    /// Crawls the window and returns its stats JSON. `on_progress(done, total,
-    /// message)` is called after each room.
+    /// Crawls the window and returns its stats JSON. `on_progress(progress)`
+    /// is called when a room starts, advances or ends; `progress` is
+    /// `{ done, total, window_start, rooms: [{ id, name, oldest_ts,
+    /// newest_ts, events }], failed: ["name (error)"], skipped }`: rooms done
+    /// (cached ones included) of rooms to crawl, the window start (ms, null
+    /// for all time), the rooms being read with how far back they got, the
+    /// failures and how many rooms were skipped. Adding a room ID to `skip`
+    /// (a JS `Set`) stops that room's pagination after its current batch;
+    /// what was read so far counts, and the next crawl finishes the room.
     pub async fn crawl(
         &self,
         window: String,
         on_progress: js_sys::Function,
+        skip: js_sys::Set,
     ) -> Result<String, JsError> {
-        crawl_window(&self.client, &window, &on_progress)
+        crawl_window(&self.client, &window, &on_progress, &skip)
             .await
             .map_err(js_err)
     }
@@ -504,21 +512,58 @@ async fn verify_with_emoji(
     my::sdk::verify_with_sas(client, request, compare, cancel).await
 }
 
+/// What `on_progress` gets, as a JS object. app.js reads this shape.
+#[derive(Serialize)]
+struct CrawlProgress {
+    done: usize,
+    total: usize,
+    window_start: Option<i64>,
+    /// Rooms being read, like the CLI's spinners.
+    rooms: Vec<RoomProgress>,
+    failed: Vec<String>,
+    /// Rooms the user skipped before they were fully read.
+    skipped: usize,
+}
+
+#[derive(Serialize)]
+struct RoomProgress {
+    id: String,
+    name: String,
+    /// Oldest event reached so far.
+    oldest_ts: Option<i64>,
+    newest_ts: Option<i64>,
+    events: usize,
+}
+
+fn report(on_progress: &js_sys::Function, progress: &std::cell::RefCell<CrawlProgress>) {
+    let json = serde_json::to_string(&*progress.borrow()).unwrap_or_default();
+    if let Ok(value) = js_sys::JSON::parse(&json) {
+        let _ = on_progress.call1(&JsValue::NULL, &value);
+    }
+}
+
 /// The web counterpart of `commands::crawl::crawl_account`.
 async fn crawl_window(
     client: &Client,
     window: &str,
     on_progress: &js_sys::Function,
+    skip: &js_sys::Set,
 ) -> Result<String> {
     let scope = WindowScope::parse(window).context("Failed to parse window")?;
     let (window_start_ts, window_end_ts) = scope.to_timestamp_range();
     let user_id = client.user_id().context("Not logged in")?.to_string();
 
-    let latest_ts: HashMap<String, i64> = discovery::fetch_room_list_via_sliding_sync(client)
-        .await?
-        .into_iter()
-        .filter_map(|r| Some((r.room_id, r.last_event_ts?)))
-        .collect();
+    let passphrase = load_session()?.context("No saved session")?.passphrase;
+    let cache = crawl::room_cache::RoomCache::open(client, &passphrase, &scope.key)
+        .await
+        .context("Failed to open the room cache")?;
+
+    let latest: HashMap<String, (String, i64)> =
+        discovery::fetch_room_list_via_sliding_sync(client)
+            .await?
+            .into_iter()
+            .filter_map(|r| Some((r.room_id, (r.last_event_id?, r.last_event_ts?))))
+            .collect();
 
     // Spaces hold no conversation: skip them like discovery does.
     let joined_rooms: Vec<_> = client
@@ -526,22 +571,30 @@ async fn crawl_window(
         .into_iter()
         .filter(|room| !room.is_space())
         .collect();
-    // ponytail: the CLI's rule for never-crawled rooms (crawl::decision), with
-    // no crawl DB: every run re-reads the window, from the IndexedDB event
-    // cache for what was fetched before. Port the DB if that proves slow.
+    // The CLI's rule for never-crawled rooms (crawl::decision), with no crawl
+    // DB: rooms quiet since the window start are skipped. Rooms unchanged
+    // since the last crawl of the window come from the room cache.
     let rooms: Vec<_> = joined_rooms
         .iter()
         .filter(|room| {
             !matches!(
-                (window_start_ts, latest_ts.get(room.room_id().as_str())),
-                (Some(start), Some(ts)) if *ts < start
+                (window_start_ts, latest.get(room.room_id().as_str())),
+                (Some(start), Some((_, ts))) if *ts < start
             )
         })
         .cloned()
         .collect();
 
-    let total = rooms.len();
-    let user_id_ref = &user_id;
+    let progress = std::cell::RefCell::new(CrawlProgress {
+        done: 0,
+        total: rooms.len(),
+        window_start: window_start_ts,
+        rooms: Vec::new(),
+        failed: Vec::new(),
+        skipped: 0,
+    });
+    report(on_progress, &progress);
+    let (user_id_ref, cache_ref, latest_ref, progress_ref) = (&user_id, &cache, &latest, &progress);
     let mut results = futures_util::stream::iter(rooms)
         .map(|room| async move {
             let name = room
@@ -549,33 +602,62 @@ async fn crawl_window(
                 .await
                 .map(|n| n.to_string())
                 .unwrap_or_else(|_| room.room_id().to_string());
+            let room_id = room.room_id().to_string();
+            progress_ref.borrow_mut().rooms.push(RoomProgress {
+                id: room_id.clone(),
+                name: name.clone(),
+                oldest_ts: None,
+                newest_ts: None,
+                events: 0,
+            });
+            report(on_progress, progress_ref);
+            let latest_event_id = latest_ref
+                .get(room.room_id().as_str())
+                .map(|(id, _)| id.as_str());
             let crawled = crawl::crawl_room(
                 &room,
+                cache_ref,
+                latest_event_id,
                 window_start_ts,
                 window_end_ts,
                 user_id_ref,
                 &name,
-                |_, _, _, _| {},
+                |_, oldest_ts, newest_ts, events| {
+                    if let Some(r) = progress_ref
+                        .borrow_mut()
+                        .rooms
+                        .iter_mut()
+                        .find(|r| r.id == room_id)
+                    {
+                        (r.oldest_ts, r.newest_ts, r.events) = (oldest_ts, newest_ts, events);
+                    }
+                    report(on_progress, progress_ref);
+                },
+                || skip.has(&JsValue::from_str(&room_id)),
             )
             .await;
-            (room.room_id().to_string(), name, crawled)
+            (room_id, name, crawled)
         })
         .buffer_unordered(crawl::MAX_CONCURRENCY);
 
     let mut inputs = Vec::new();
-    let mut done = 0u32;
-    while let Some((room_id, name, (result, detailed, room_type))) = results.next().await {
-        done += 1;
-        let message = match &result {
-            Ok(_) => name.clone(),
-            Err(e) => format!("✗ {name} ({e:#})"),
-        };
-        let _ = on_progress.call3(
-            &JsValue::NULL,
-            &done.into(),
-            &(total as u32).into(),
-            &message.into(),
-        );
+    while let Some((room_id, name, crawled)) = results.next().await {
+        let crawl::RoomCrawl {
+            read: result,
+            detailed,
+            room_type,
+        } = crawled;
+        {
+            let mut p = progress.borrow_mut();
+            p.done += 1;
+            p.rooms.retain(|r| r.id != room_id);
+            match &result {
+                Ok(Some(read)) if read.skipped => p.skipped += 1,
+                Err(e) => p.failed.push(format!("{name} ({e:#})")),
+                _ => {}
+            }
+        }
+        report(on_progress, &progress);
         if let (Ok(_), Some(stats), Some(room_type)) = (result, detailed, room_type) {
             inputs.push(stats_builder::RoomStatsInput {
                 room_id,

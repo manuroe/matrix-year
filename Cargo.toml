@@ -21,6 +21,7 @@ anyhow = "1.0"
 url = "2"
 matrix-sdk = { version = "0.20", default-features = false, features = ["e2e-encryption", "automatic-room-key-forwarding"] }
 matrix-sdk-base = "0.20" # DmRoomDefinition, not re-exported by matrix-sdk
+matrix-sdk-store-encryption = "0.20" # room_cache entries: SQLite stores custom values unencrypted
 futures-util = "0.3"
 chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"

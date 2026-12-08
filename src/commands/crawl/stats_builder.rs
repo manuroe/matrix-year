@@ -360,7 +360,7 @@ pub fn build_stats(
 
     // Build Stats struct
     let stats = Stats {
-        schema_version: 3,
+        schema_version: SCHEMA_VERSION,
         scope: Scope {
             kind: window_scope.scope_type,
             key: window_scope.key.clone(),
