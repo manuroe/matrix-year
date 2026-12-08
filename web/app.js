@@ -405,7 +405,6 @@ $("stats-file").addEventListener("change", (ev) => {
   });
 });
 
-$("origin-warning").hidden = !location.hostname.endsWith(".github.io");
 await init();
 status("");
 periodInput("year");

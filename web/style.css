@@ -11,7 +11,6 @@
   --accent: #0a7d61;
   --on-accent: #fff;
   --warn: #c46a05;
-  --warn-soft: #c46a0514;
   --serif: ui-serif, "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, Menlo, Consolas, monospace;
@@ -28,7 +27,6 @@
     --accent: #35c79d;
     --on-accent: #0b1f19;
     --warn: #f0a441;
-    --warn-soft: #f0a4411a;
   }
 }
 
@@ -106,18 +104,13 @@ button.link, .link {
 #crawl select { width: 9rem; }
 #crawl input { width: 11rem; }
 
-.callout {
-  border-left: 3px solid var(--warn); background: var(--warn-soft);
-  padding: 10px 14px; border-radius: 0 8px 8px 0; font-size: 0.88rem;
-}
-
 #status { min-height: 1.5em; margin: 20px 0 0; }
 #status:empty { display: none; }
 
 /* Emoji verification */
 /* As Element: 4 emojis on the first row, 3 centred on the second. */
 #sas-emojis {
-  list-style: none; padding: 0; margin: 18px 0; max-width: 26rem;
+  list-style: none; padding: 0; margin: 18px auto; max-width: 26rem;
   display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
 }
 #sas-emojis li {
@@ -125,6 +118,7 @@ button.link, .link {
   text-align: center; font-size: 0.75rem; color: var(--muted);
   background: var(--bg); border: 1px solid var(--line); border-radius: 10px; padding: 10px 4px;
 }
+#sas .row { justify-content: center; }
 #sas-emojis b { display: block; font-size: 2rem; line-height: 1.2; font-weight: 400; }
 
 /* Crawl progress */
