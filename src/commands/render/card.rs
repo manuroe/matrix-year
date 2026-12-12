@@ -1467,6 +1467,9 @@ fn where_card(stats: &Stats) -> Option<Card> {
     };
     let outside = (fed.people.end > 0).then(|| {
         let outside = fed.people.end.saturating_sub(fed.own_server_people);
+        if outside <= 0 {
+            return ("100%".to_string(), "on your server".to_string(), 72.0);
+        }
         let share = f64::from(outside) / f64::from(fed.people.end);
         (percent(share), "outside your server".to_string(), 72.0)
     });
@@ -2401,6 +2404,17 @@ mod tests {
         let svg = card(&deck, "7-spaces");
         assert!(!svg.contains("on their own"));
         assert_eq!(svg.matches("rx=\"32\"").count(), 3);
+    }
+
+    #[test]
+    fn where_card_everyone_on_your_server() {
+        let mut stats = example();
+        let fed = stats.federation.as_mut().unwrap();
+        fed.own_server_people = fed.people.end;
+        let deck = render(&stats, false).unwrap();
+        let place = card(&deck, "8-where");
+        assert!(!place.contains("outside your server"));
+        assert!(place.contains(">100%</text>") && place.contains(">on your server</text>"));
     }
 
     #[test]
