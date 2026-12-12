@@ -59,7 +59,7 @@ Options:
     --output <dir>       Output directory (default: current directory)
     --full               Also render extended stats: DM/public/private room
                          counts, messages by room type, most reacted
-                         messages, rooms you created
+                         messages, rooms you created, top servers
 
 Examples:
     my render --stats examples/stats/example-stats.json

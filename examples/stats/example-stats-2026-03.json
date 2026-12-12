@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "scope": { "type": "month", "key": "2026-03" },
   "generated_at": "2026-04-02",
   "account": {
@@ -53,7 +53,19 @@
       { "name": "Friends", "messages": 180, "percentage": 29.0, "permalink": "https://matrix.to/#/!abc123:example.org" },
       { "name": "Project X", "messages": 150, "percentage": 24.1, "permalink": "https://matrix.to/#/!jkl012:example.org" },
       { "name": "Family", "messages": 120, "percentage": 19.3, "permalink": "https://matrix.to/#/!ghi789:example.org" }
-    ]
+    ],
+    "top_by_type": {
+      "dm": [
+        { "name": "Friends", "messages": 180, "percentage": 29.0, "permalink": "https://matrix.to/#/!abc123:example.org" }
+      ],
+      "private": [
+        { "name": "Project X", "messages": 150, "percentage": 24.1, "permalink": "https://matrix.to/#/!jkl012:example.org" },
+        { "name": "Family", "messages": 120, "percentage": 19.3, "permalink": "https://matrix.to/#/!ghi789:example.org" }
+      ],
+      "public": [
+        { "name": "Community", "messages": 90, "percentage": 14.5, "permalink": "https://matrix.to/#/!comm:example.org" }
+      ]
+    }
   },
   "reactions": {
     "total": 140,
@@ -117,6 +129,22 @@
     "reactions_given": 142,
     "favorite_reaction": "👍",
     "lurking_rooms": 21,
-    "encrypted_share": 0.65
-  }
+    "encrypted_share": 0.65,
+    "messages_removed": { "own": 2, "others": 0 }
+  },
+  "federation": {
+    "people": { "start": 1162, "end": 1170 },
+    "servers": { "start": 47, "end": 48 },
+    "own_server_people": 512,
+    "top_servers": [
+      {"server": "matrix.org", "people": 560, "messages_received": 160},
+      {"server": "example.org", "people": 512, "messages_received": 140},
+      {"server": "mozilla.org", "people": 58, "messages_received": 20}
+    ],
+    "people_wrote": 41,
+    "reach": { "people": 610, "servers": 34, "own_server_people": 230 }
+  },
+  "room_versions": { "10": 8, "11": 3, "9": 1 },
+  "calls": {"total": 2, "minutes": 45, "element_call": {"calls": 2, "minutes": 45, "dm": 1, "group": 1}, "longest_minutes": 25, "minutes_by_bucket": {"2026-03-04": 25, "2026-03-17": 20}},
+  "spaces": {"total": 2, "depth": 1, "rooms": 27, "rooms_in_space": 4, "messages_in_space": 160, "joined": 1, "joined_months": [{"month": "2026-03", "name": "Family"}], "tree": [{"rooms": 3}, {"rooms": 1}], "top": [{"name": "Open Source Club", "rooms": 3, "messages": 120}, {"name": "Family", "rooms": 1, "messages": 40}]}
 }

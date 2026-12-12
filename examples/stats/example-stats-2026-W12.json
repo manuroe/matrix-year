@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "scope": { "type": "week", "key": "2026-W12" },
   "generated_at": "2026-03-25",
   "account": {
@@ -55,7 +55,18 @@
     "top": [
       { "name": "Friends", "messages": 64, "percentage": 35.6, "permalink": "https://matrix.to/#/!abc123:example.org" },
       { "name": "Project X", "messages": 52, "percentage": 28.9, "permalink": "https://matrix.to/#/!jkl012:example.org" }
-    ]
+    ],
+    "top_by_type": {
+      "dm": [
+        { "name": "Friends", "messages": 64, "percentage": 35.6, "permalink": "https://matrix.to/#/!abc123:example.org" }
+      ],
+      "private": [
+        { "name": "Project X", "messages": 52, "percentage": 28.9, "permalink": "https://matrix.to/#/!jkl012:example.org" }
+      ],
+      "public": [
+        { "name": "Community", "messages": 30, "percentage": 16.7, "permalink": "https://matrix.to/#/!comm:example.org" }
+      ]
+    }
   },
   "reactions": {
     "total": 32,
@@ -109,6 +120,22 @@
     "reactions_given": 44,
     "favorite_reaction": "👍",
     "lurking_rooms": 23,
-    "encrypted_share": 0.72
-  }
+    "encrypted_share": 0.72,
+    "messages_removed": { "own": 1, "others": 0 }
+  },
+  "federation": {
+    "people": { "start": 1150, "end": 1152 },
+    "servers": { "start": 47, "end": 47 },
+    "own_server_people": 505,
+    "top_servers": [
+      {"server": "matrix.org", "people": 552, "messages_received": 42},
+      {"server": "example.org", "people": 505, "messages_received": 38},
+      {"server": "mozilla.org", "people": 57, "messages_received": 6}
+    ],
+    "people_wrote": 18,
+    "reach": { "people": 290, "servers": 22, "own_server_people": 140 }
+  },
+  "room_versions": { "10": 8, "11": 3, "9": 1 },
+  "calls": {"total": 1, "minutes": 20, "element_call": {"calls": 1, "minutes": 20, "dm": 1}, "longest_minutes": 20, "minutes_by_bucket": {"2026-03-17": 20}},
+  "spaces": {"total": 2, "depth": 2, "rooms": 27, "rooms_in_space": 3, "messages_in_space": 31, "joined": 0, "tree": [{"rooms": 2, "subs": [{"rooms": 1}]}], "top": [{"name": "Open Source Club", "rooms": 3, "messages": 31, "subs": [{"name": "Dev", "rooms": 1, "messages": 12}]}]}
 }

@@ -9,7 +9,8 @@ use matrix_sdk::serde_helpers::extract_thread_root;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::types::{DetailedPaginationStats, FunCounters, RoomCrawlStats};
+use super::calls::{self, CallCounters};
+use super::types::{DetailedPaginationStats, FunCounters, MemberChange, RoomCrawlStats};
 use crate::sdk::SdkResultExt;
 
 /// Batch size for event pagination (events per fetch).
@@ -110,9 +111,14 @@ where
         room_created_by_user: false,
         active_dates: HashMap::new(),
         other_messages: 0,
+        first_other_message_ts: None,
         threads: HashMap::new(),
         fun: FunCounters::default(),
         undecrypted: 0,
+        calls: CallCounters::default(),
+        member_changes: Vec::new(),
+        writers: HashMap::new(),
+        received_by_server: HashMap::new(),
     };
 
     let mut processor = EventProcessor {
@@ -123,6 +129,8 @@ where
         processed_event_ids: HashSet::new(),
         progress_events: 0,
         pending_reactions: Vec::new(),
+        messages: HashMap::new(),
+        removed: HashSet::new(),
     };
 
     // Events already in the cache first. Unlike paginated batches, they don't
@@ -168,7 +176,8 @@ where
         }
     }
 
-    processor.resolve_reactions(&mut stats);
+    processor.finish(&mut stats);
+    calls::finish(&mut stats.calls, window_start_ts, window_end_ts);
 
     // Build RoomCrawlStats for DB updates
     let crawl_stats = RoomCrawlStats {
@@ -203,6 +212,10 @@ struct EventProcessor<'a> {
     /// In-window reactions as (target event ID, emoji). Back-pagination meets a
     /// reaction before the message it targets, so they are matched after the crawl.
     pending_reactions: Vec<(String, String)>,
+    /// In-window messages: event ID -> sent by the user.
+    messages: HashMap<String, bool>,
+    /// IDs of the events the user removed, whenever the removal happened.
+    removed: HashSet<String>,
 }
 
 impl EventProcessor<'_> {
@@ -238,6 +251,56 @@ impl EventProcessor<'_> {
 
         self.progress_events += 1;
 
+        // Read from the raw JSON, before the window checks: membership and
+        // removals matter outside the window, and ruma's strict call.member
+        // enum would drop unusual membership shapes before calls saw them.
+        let raw = event.raw();
+        let sender = raw.get_field::<String>("sender").ok().flatten();
+        let is_user = sender.as_deref() == Some(self.user_id);
+        let kind = raw.get_field::<String>("type").ok().flatten();
+        let unsigned = raw
+            .get_field::<serde_json::Value>("unsigned")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let redacted = !unsigned["redacted_because"].is_null();
+
+        // Membership after the window end too: members are rewound from today.
+        if kind.as_deref() == Some("m.room.member")
+            && self.window_start_ts.is_none_or(|start| ts_millis >= start)
+        {
+            if let Some(user_id) = raw.get_field::<String>("state_key").ok().flatten() {
+                let is_join = |v: &serde_json::Value| v["membership"] == "join";
+                let content = raw.get_field::<serde_json::Value>("content");
+                let before = !redacted && is_join(&unsigned["prev_content"]);
+                let after = content.ok().flatten().is_some_and(|c| is_join(&c));
+                // Profile changes keep the membership: nothing to rewind.
+                if before != after {
+                    stats.member_changes.push(MemberChange {
+                        ts: ts_millis,
+                        user_id,
+                        before,
+                        after,
+                    });
+                }
+            }
+        }
+        // A removal counts by the removed message's time, not its own.
+        if is_user && kind.as_deref() == Some("m.room.redaction") {
+            let target = raw
+                .get_field::<String>("redacts")
+                .ok()
+                .flatten()
+                .or_else(|| {
+                    let content = raw.get_field::<serde_json::Value>("content").ok()??;
+                    content["redacts"].as_str().map(str::to_owned)
+                });
+            self.removed.extend(target);
+        }
+        if unsigned["redacted_because"]["sender"].as_str() == Some(self.user_id) {
+            self.removed.extend(event_id_str.clone());
+        }
+
         // Skip events outside the window for statistics aggregation
         if self.window_start_ts.is_some_and(|start| ts_millis < start) {
             return true;
@@ -251,10 +314,12 @@ impl EventProcessor<'_> {
         let Some(dt) = Local.timestamp_millis_opt(ts_millis).single() else {
             return false;
         };
+        calls::observe(&mut stats.calls, raw, ts_millis, is_user);
         let Ok(deserialized) = event.raw().deserialize() else {
             return false;
         };
-        let is_user_event = deserialized.sender() == self.user_id;
+        let deserialized_sender = deserialized.sender().to_owned();
+        let is_user_event = deserialized_sender == self.user_id;
 
         match deserialized {
             AnySyncTimelineEvent::MessageLike(msg_event) => {
@@ -283,6 +348,9 @@ impl EventProcessor<'_> {
                 };
 
                 if is_message {
+                    if let Some(event_id) = &event_id_str {
+                        self.messages.insert(event_id.clone(), is_user_event);
+                    }
                     // The relation stays in clear text, so undecryptable replies count too.
                     if let Some(root) = extract_thread_root(event.raw()) {
                         let thread = stats.threads.entry(root.to_string()).or_default();
@@ -321,6 +389,11 @@ impl EventProcessor<'_> {
                         || matches!(msg_event, AnySyncMessageLikeEvent::RoomEncrypted(_))
                     {
                         stats.fun.encrypted_messages += 1;
+                        *stats
+                            .fun
+                            .encrypted_by_month
+                            .entry(dt.format("%Y-%m").to_string())
+                            .or_insert(0) += 1;
                     }
                     if let AnySyncMessageLikeEvent::RoomMessage(m) = &msg_event {
                         if let Some(original) = m.as_original() {
@@ -335,9 +408,30 @@ impl EventProcessor<'_> {
                             .insert(event_id, self.room_id.to_owned());
                     }
                 } else if is_message {
+                    let month = dt.format("%Y-%m").to_string();
+                    stats
+                        .writers
+                        .entry(deserialized_sender.to_string())
+                        .and_modify(|first| {
+                            if month < *first {
+                                first.clone_from(&month);
+                            }
+                        })
+                        .or_insert_with(|| month.clone());
+                    *stats
+                        .received_by_server
+                        .entry(deserialized_sender.server_name().to_string())
+                        .or_insert(0) += 1;
                     stats.other_messages += 1;
+                    stats.first_other_message_ts = Some(
+                        stats
+                            .first_other_message_ts
+                            .map_or(ts_millis, |t| t.min(ts_millis)),
+                    );
                 } else if is_edit && is_user_event {
                     stats.fun.edits += 1;
+                } else if is_user_event && count_non_message(&mut stats.fun, &msg_event) {
+                    // Stickers and new polls are counted, but are not messages.
                 } else if let AnySyncMessageLikeEvent::Reaction(r) = msg_event {
                     if let Some(original) = r.as_original() {
                         let relates_to = &original.content.relates_to;
@@ -345,6 +439,13 @@ impl EventProcessor<'_> {
                             *stats
                                 .fun
                                 .reactions_given
+                                .entry(relates_to.key.clone())
+                                .or_insert(0) += 1;
+                            *stats
+                                .fun
+                                .reactions_given_by_month
+                                .entry(dt.format("%Y-%m").to_string())
+                                .or_default()
                                 .entry(relates_to.key.clone())
                                 .or_insert(0) += 1;
                         }
@@ -368,6 +469,22 @@ impl EventProcessor<'_> {
         false
     }
 
+    /// Resolves what needs the whole crawl.
+    fn finish(self, stats: &mut DetailedPaginationStats) {
+        // Cached events come oldest first, paginated ones newest first.
+        stats
+            .member_changes
+            .sort_by_key(|c| std::cmp::Reverse(c.ts));
+        for id in &self.removed {
+            match self.messages.get(id) {
+                Some(true) => stats.fun.removed_own += 1,
+                Some(false) => stats.fun.removed_others += 1,
+                None => {}
+            }
+        }
+        self.resolve_reactions(stats);
+    }
+
     /// Counts the pending reactions that target the user's messages.
     fn resolve_reactions(self, stats: &mut DetailedPaginationStats) {
         for (target_id, emoji) in self.pending_reactions {
@@ -377,6 +494,30 @@ impl EventProcessor<'_> {
             }
         }
     }
+}
+
+/// Counts the user's stickers and new polls (not replacements). False for any other event.
+fn count_non_message(fun: &mut FunCounters, event: &AnySyncMessageLikeEvent) -> bool {
+    use matrix_sdk::ruma::events::poll::unstable_start::UnstablePollStartEventContent;
+    use matrix_sdk::ruma::events::room::message::Relation;
+
+    match event {
+        AnySyncMessageLikeEvent::Sticker(_) => fun.stickers += 1,
+        AnySyncMessageLikeEvent::PollStart(p) => {
+            let edit = p
+                .as_original()
+                .is_some_and(|o| matches!(o.content.relates_to, Some(Relation::Replacement(_))));
+            fun.polls += usize::from(!edit);
+        }
+        AnySyncMessageLikeEvent::UnstablePollStart(p) => {
+            let edit = p.as_original().is_some_and(|o| {
+                matches!(o.content, UnstablePollStartEventContent::Replacement(_))
+            });
+            fun.polls += usize::from(!edit);
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// Counts the kind, length and relation of one of the user's decrypted messages.
@@ -397,7 +538,9 @@ fn count_message_content(
         }
         MessageType::Image(_) => fun.images += 1,
         MessageType::Video(_) => fun.videos += 1,
+        MessageType::Audio(a) if a.voice.is_some() => fun.voice += 1,
         MessageType::Audio(_) => fun.audio += 1,
+        MessageType::Location(_) => fun.locations += 1,
         MessageType::File(_) => fun.files += 1,
         _ => {}
     }
@@ -423,16 +566,29 @@ mod tests {
         kind: &str,
         content: serde_json::Value,
     ) -> TimelineEvent {
-        TimelineEvent::from_plaintext(
-            serde_json::from_value::<Raw<_>>(json!({
-                "event_id": id,
-                "sender": sender,
-                "origin_server_ts": ts,
-                "type": kind,
-                "content": content,
-            }))
-            .unwrap(),
-        )
+        event_with(id, sender, ts, kind, content, json!({}))
+    }
+
+    /// `event` with `extra` top-level fields (`state_key`, `unsigned`, …).
+    fn event_with(
+        id: &str,
+        sender: &str,
+        ts: i64,
+        kind: &str,
+        content: serde_json::Value,
+        extra: serde_json::Value,
+    ) -> TimelineEvent {
+        let mut json = json!({
+            "event_id": id,
+            "sender": sender,
+            "origin_server_ts": ts,
+            "type": kind,
+            "content": content,
+        });
+        for (k, v) in extra.as_object().unwrap() {
+            json[k] = v.clone();
+        }
+        TimelineEvent::from_plaintext(serde_json::from_value::<Raw<_>>(json).unwrap())
     }
 
     fn megolm(relates_to: serde_json::Value) -> serde_json::Value {
@@ -503,6 +659,8 @@ mod tests {
             processed_event_ids: HashSet::new(),
             progress_events: 0,
             pending_reactions: Vec::new(),
+            messages: HashMap::new(),
+            removed: HashSet::new(),
         };
         for e in &events {
             processor.process(&mut stats, e);
@@ -514,9 +672,12 @@ mod tests {
         assert_eq!(stats.reactions_by_emoji.get("👍"), Some(&1));
         assert_eq!(stats.reactions_by_message.get("$m1"), Some(&1));
         assert_eq!(stats.other_messages, 1);
+        assert_eq!(stats.first_other_message_ts, Some(1200));
         assert_eq!(stats.fun.edits, 2, "clear and encrypted edits");
         assert_eq!(stats.fun.encrypted_messages, 1);
+        assert_eq!(stats.fun.encrypted_by_month.values().sum::<i32>(), 1);
         assert!(stats.fun.reactions_given.is_empty(), "👍 is Bob's");
+        assert!(stats.fun.reactions_given_by_month.is_empty());
     }
 
     #[test]
@@ -576,6 +737,8 @@ mod tests {
             processed_event_ids: HashSet::new(),
             progress_events: 0,
             pending_reactions: Vec::new(),
+            messages: HashMap::new(),
+            removed: HashSet::new(),
         };
         for e in &events {
             processor.process(&mut stats, e);
@@ -590,7 +753,275 @@ mod tests {
         assert_eq!(fun.images, 1);
         assert_eq!(fun.encrypted_messages, 0);
         assert_eq!(fun.reactions_given.get("🎉"), Some(&1));
+        let month = Local
+            .timestamp_millis_opt(2000)
+            .single()
+            .unwrap()
+            .format("%Y-%m")
+            .to_string();
+        assert_eq!(
+            fun.reactions_given_by_month
+                .get(&month)
+                .and_then(|m| m.get("🎉")),
+            Some(&1)
+        );
         assert_eq!(stats.other_messages, 1);
+    }
+
+    fn process_all(
+        events: &[matrix_sdk::deserialized_responses::TimelineEvent],
+    ) -> DetailedPaginationStats {
+        process_window(events, None, i64::MAX)
+    }
+
+    fn process_window(
+        events: &[matrix_sdk::deserialized_responses::TimelineEvent],
+        window_start_ts: Option<i64>,
+        window_end_ts: i64,
+    ) -> DetailedPaginationStats {
+        let mut stats = DetailedPaginationStats::default();
+        let mut processor = EventProcessor {
+            room_id: "!room:example.org",
+            user_id: ME,
+            window_start_ts,
+            window_end_ts,
+            processed_event_ids: HashSet::new(),
+            progress_events: 0,
+            pending_reactions: Vec::new(),
+            messages: HashMap::new(),
+            removed: HashSet::new(),
+        };
+        for e in events {
+            processor.process(&mut stats, e);
+        }
+        processor.finish(&mut stats);
+        stats
+    }
+
+    fn member(
+        id: &str,
+        user: &str,
+        ts: i64,
+        membership: &str,
+        prev: Option<&str>,
+    ) -> TimelineEvent {
+        let mut extra = json!({ "state_key": user });
+        if let Some(prev) = prev {
+            extra["unsigned"] = json!({ "prev_content": { "membership": prev } });
+        }
+        event_with(
+            id,
+            user,
+            ts,
+            "m.room.member",
+            json!({ "membership": membership }),
+            extra,
+        )
+    }
+
+    fn text() -> serde_json::Value {
+        json!({ "msgtype": "m.text", "body": "hi" })
+    }
+
+    #[test]
+    fn member_changes_recorded_newest_first() {
+        let stats = process_all(&[
+            member("$join", "@b:x.org", 200, "join", None),
+            member("$leave", "@b:x.org", 300, "leave", Some("join")),
+            // A display name change keeps the membership: not recorded.
+            member("$rename", "@b:x.org", 250, "join", Some("join")),
+        ]);
+        let change = |ts, before, after| MemberChange {
+            ts,
+            user_id: "@b:x.org".to_owned(),
+            before,
+            after,
+        };
+        assert_eq!(
+            stats.member_changes,
+            [change(300, true, false), change(200, false, true)]
+        );
+    }
+
+    #[test]
+    fn profile_change_is_not_a_join() {
+        // The account renames itself in a space: join → join.
+        let mut stats = process_all(&[member("$rename", ME, 300, "join", Some("join"))]);
+        stats.fully_crawled = true;
+        assert!(stats.member_changes.is_empty());
+        assert_eq!(
+            super::super::spaces::own_join(&stats, ME, None, i64::MAX),
+            None
+        );
+    }
+
+    #[test]
+    fn member_changes_after_window_end_kept() {
+        let stats = process_window(
+            &[
+                member("$join", "@b:x.org", 300, "join", None),
+                event("$late", "@b:x.org", 300, "m.room.message", text()),
+            ],
+            None,
+            250,
+        );
+        assert_eq!(stats.member_changes.len(), 1);
+        assert_eq!(stats.other_messages, 0);
+        assert!(stats.received_by_server.is_empty());
+        assert!(stats.writers.is_empty());
+    }
+
+    #[test]
+    fn writers_keep_first_month_and_skip_me() {
+        let ts = |month| {
+            Local
+                .with_ymd_and_hms(2026, month, 10, 12, 0, 0)
+                .single()
+                .unwrap()
+                .timestamp_millis()
+        };
+        let stats = process_all(&[
+            event("$mar", "@b:x.org", ts(3), "m.room.message", text()),
+            event("$me", ME, ts(2), "m.room.message", text()),
+            event("$jan", "@b:x.org", ts(1), "m.room.message", text()),
+        ]);
+        let jan = Local
+            .timestamp_millis_opt(ts(1))
+            .single()
+            .unwrap()
+            .format("%Y-%m")
+            .to_string();
+        assert_eq!(stats.writers, HashMap::from([("@b:x.org".to_owned(), jan)]));
+    }
+
+    #[test]
+    fn received_by_server_counts_others() {
+        let stats = process_all(&[
+            event("$b1", "@b:x.org", 500, "m.room.message", text()),
+            event("$b2", "@b:x.org", 400, "m.room.message", text()),
+            event("$c", "@c:y.org", 300, "m.room.message", text()),
+            event("$me", ME, 200, "m.room.message", text()),
+            event(
+                "$react",
+                "@b:x.org",
+                100,
+                "m.reaction",
+                json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": "$me", "key": "👍" } }),
+            ),
+        ]);
+        assert_eq!(
+            stats.received_by_server,
+            HashMap::from([("x.org".to_owned(), 2), ("y.org".to_owned(), 1)])
+        );
+    }
+
+    #[test]
+    fn removed_counts_messages_you_redacted() {
+        let redaction = |id: &str, sender: &str, ts, target: &str| {
+            event_with(
+                id,
+                sender,
+                ts,
+                "m.room.redaction",
+                json!({}),
+                json!({ "redacts": target }),
+            )
+        };
+        let stats = process_all(&[
+            redaction("$r1", ME, 900, "$mine"),
+            // Room v11: the target is in the content.
+            event(
+                "$r2",
+                ME,
+                850,
+                "m.room.redaction",
+                json!({ "redacts": "$bobs" }),
+            ),
+            redaction("$r3", "@b:x.org", 800, "$mine2"),
+            redaction("$r4", ME, 750, "$react"),
+            event_with(
+                "$gone",
+                ME,
+                700,
+                "m.room.message",
+                json!({}),
+                json!({ "unsigned": { "redacted_because": {
+                    "event_id": "$r5", "sender": ME, "origin_server_ts": 950,
+                    "type": "m.room.redaction", "content": {}, "redacts": "$gone",
+                } } }),
+            ),
+            event(
+                "$react",
+                ME,
+                600,
+                "m.reaction",
+                json!({ "m.relates_to": { "rel_type": "m.annotation", "event_id": "$bobs", "key": "👍" } }),
+            ),
+            event("$mine2", ME, 500, "m.room.message", text()),
+            event("$bobs", "@b:x.org", 400, "m.room.message", text()),
+            event("$mine", ME, 300, "m.room.message", text()),
+        ]);
+        assert_eq!(stats.fun.removed_own, 2);
+        assert_eq!(stats.fun.removed_others, 1);
+    }
+
+    #[test]
+    fn voice_message_counts_as_voice_not_audio() {
+        let audio = |voice: bool| {
+            let mut c =
+                json!({ "msgtype": "m.audio", "body": "a.ogg", "url": "mxc://example.org/a" });
+            if voice {
+                c["org.matrix.msc3245.voice"] = json!({});
+            }
+            c
+        };
+        let stats = process_all(&[
+            event("$voice", ME, 2000, "m.room.message", audio(true)),
+            event("$audio", ME, 1000, "m.room.message", audio(false)),
+        ]);
+        assert_eq!(stats.fun.voice, 1);
+        assert_eq!(stats.fun.audio, 1);
+    }
+
+    #[test]
+    fn stickers_polls_and_locations_are_counted() {
+        let poll = json!({
+            "org.matrix.msc3381.poll.start": {
+                "kind": "org.matrix.msc3381.poll.disclosed", "max_selections": 1,
+                "question": { "org.matrix.msc1767.text": "q?" },
+                "answers": [{ "id": "a", "org.matrix.msc1767.text": "a" }],
+            },
+        });
+        let stable_poll = json!({
+            "m.poll": {
+                "kind": "m.disclosed", "max_selections": 1,
+                "question": { "m.text": [{ "body": "q?" }] },
+                "answers": [{ "m.id": "a", "m.text": [{ "body": "a" }] }],
+            },
+            "m.text": [{ "body": "q?" }],
+        });
+        let stats = process_all(&[
+            event(
+                "$sticker",
+                ME,
+                5000,
+                "m.sticker",
+                json!({ "body": "s", "url": "mxc://example.org/s", "info": {} }),
+            ),
+            event("$poll1", ME, 4000, "org.matrix.msc3381.poll.start", poll),
+            event("$poll2", ME, 3000, "m.poll.start", stable_poll),
+            event(
+                "$loc",
+                ME,
+                2000,
+                "m.room.message",
+                json!({ "msgtype": "m.location", "body": "here", "geo_uri": "geo:1,2" }),
+            ),
+        ]);
+        assert_eq!(stats.fun.stickers, 1);
+        assert_eq!(stats.fun.polls, 2);
+        assert_eq!(stats.fun.locations, 1);
+        assert_eq!(stats.user_events, 1, "only the location is a message");
     }
 
     #[test]
@@ -648,6 +1079,8 @@ mod tests {
             processed_event_ids: HashSet::new(),
             progress_events: 0,
             pending_reactions: Vec::new(),
+            messages: HashMap::new(),
+            removed: HashSet::new(),
         };
         for e in &events {
             processor.process(&mut stats, e);

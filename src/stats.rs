@@ -9,7 +9,7 @@ use anyhow::{anyhow, bail};
 use jsonschema::{Draft, Validator};
 
 /// `schema_version` of the stats this code writes (docs/stats_schema.json).
-pub const SCHEMA_VERSION: i32 = 3;
+pub const SCHEMA_VERSION: i32 = 4;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Stats {
@@ -31,6 +31,185 @@ pub struct Stats {
     pub threads: Option<Threads>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fun: Option<Fun>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calls: Option<Calls>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub federation: Option<Federation>,
+    /// Joined rooms by room version (`room_version` of the create event, absent = `1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub room_versions: Option<HashMap<String, i32>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spaces: Option<Spaces>,
+}
+
+/// People and servers the account is connected to through its joined rooms.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Federation {
+    /// Connected people (members of joined rooms, not the account), deduplicated.
+    pub people: StartEnd,
+    /// Servers of the connected people.
+    pub servers: StartEnd,
+    /// Connected people on the account's own server (end).
+    pub own_server_people: i32,
+    /// Top 10 servers by people (end), then by name.
+    pub top_servers: Vec<ServerEntry>,
+    /// Distinct senders other than the account in the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people_wrote: Option<i32>,
+    /// People and servers the account's messages reached.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach: Option<Reach>,
+    /// `YYYY-MM` (year scope) or `YYYY` (life scope) to connected people at the period's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people_by_period: Option<HashMap<String, i32>>,
+    /// Same keys, servers of the connected people at the period's end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub servers_by_period: Option<HashMap<String, i32>>,
+    /// Same keys, people who wrote so far (running total).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub people_wrote_by_period: Option<HashMap<String, i32>>,
+    /// Same keys, people and servers reached so far (running totals).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reach_by_period: Option<HashMap<String, ReachPeriod>>,
+    /// Rooms counted with today's members at both ends of the window.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approximate_rooms: Option<i32>,
+}
+
+/// A level at the start and end of the window; no start for the life window.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct StartEnd {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start: Option<i32>,
+    pub end: i32,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ServerEntry {
+    pub server: String,
+    pub people: i32,
+    /// Messages from people on this server in the window.
+    pub messages_received: i32,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Reach {
+    pub people: i32,
+    pub servers: i32,
+    pub own_server_people: i32,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct ReachPeriod {
+    pub people: i32,
+    pub servers: i32,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct Spaces {
+    /// Spaces you're in, sub-spaces included.
+    pub total: i32,
+    /// Levels deep, top level = 1.
+    #[serde(default)]
+    pub depth: i32,
+    /// Joined rooms, spaces excluded.
+    #[serde(default)]
+    pub rooms: i32,
+    #[serde(default)]
+    pub rooms_in_space: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rooms_in_several: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages_in_space: Option<i32>,
+    /// Spaces joined in the window; `None` for life.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<i32>,
+    /// Sorted by month then name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joined_months: Vec<SpaceJoin>,
+    /// `YYYY-MM` (year scope) or `YYYY` (life scope) to spaces you're in at the period end.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_period: Option<HashMap<String, i32>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tree: Vec<SpaceNode>,
+    /// Top-level spaces by the account's messages, at most 8.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub top: Vec<SpaceEntry>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct SpaceJoin {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub name: String,
+}
+
+/// Anonymous card layout: a space's own rooms and its sub-spaces, at most 3 levels.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct SpaceNode {
+    pub rooms: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subs: Vec<SpaceNode>,
+}
+
+/// A top-level space; `subs` holds at most 2 sub-spaces, one level.
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct SpaceEntry {
+    pub name: String,
+    pub rooms: i32,
+    pub messages: i32,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subs: Vec<SpaceEntry>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize, PartialEq)]
+pub struct MessagesRemoved {
+    pub own: i32,
+    pub others: i32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Calls {
+    pub total: i32,
+    pub minutes: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legacy: Option<CallKind>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub element_call: Option<ElementCalls>,
+    /// Jitsi widgets started by the account (no duration).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jitsi_started: Option<i32>,
+    /// Longest single call, whole minutes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub longest_minutes: Option<i32>,
+    /// Waveform bucket (week, day, hour or month, by scope) to minutes of calls started then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minutes_by_bucket: Option<HashMap<String, i32>>,
+    /// `YYYY-MM` (year scope) or `YYYY` (life scope) to calls started then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_period: Option<HashMap<String, CallPeriod>>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CallPeriod {
+    pub count: i32,
+    pub minutes: i32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct CallKind {
+    pub calls: i32,
+    pub minutes: i32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct ElementCalls {
+    pub calls: i32,
+    pub minutes: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dm: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<i32>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +247,9 @@ pub struct Coverage {
     pub to: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub days_active: Option<i32>,
+    /// In-window events this device could not decrypt when the crawl ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub undecrypted_events: Option<i32>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -154,6 +336,9 @@ pub struct Activity {
     pub by_day: Option<HashMap<String, i32>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by_year: Option<HashMap<String, i32>>,
+    /// `YYYY-MM-DD` to count, local dates, year scope only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_date: Option<HashMap<String, i32>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -163,6 +348,22 @@ pub struct Rooms {
     pub top: Option<Vec<RoomEntry>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub messages_by_room_type: Option<MessagesByRoomType>,
+    /// `YYYY-MM` (year scope) or `YYYY` (life scope) to the split by room type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages_by_room_type_by_period: Option<HashMap<String, MessagesByRoomType>>,
+    /// Top rooms of each room type.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub top_by_type: Option<RoomsByType>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct RoomsByType {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dm: Option<Vec<RoomEntry>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private: Option<Vec<RoomEntry>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public: Option<Vec<RoomEntry>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -183,6 +384,9 @@ pub struct Reactions {
     pub top_emojis: Option<Vec<EmojiEntry>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub top_messages: Option<Vec<MessageReactionEntry>>,
+    /// Emoji to period (`YYYY-MM` or `YYYY`) to count, for the top emojis the user reacted with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub given_top_by_period: Option<HashMap<String, HashMap<String, i32>>>,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -284,17 +488,50 @@ pub struct Fun {
     /// Share of the user's messages that were encrypted, 0 to 1.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub encrypted_share: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stickers_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub polls_started: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locations_sent: Option<i32>,
+    /// Joined rooms never opened in the window; current windows only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unopened_rooms: Option<i32>,
+    /// `YYYY-MM` (year scope) or `YYYY` (life scope) to encrypted messages sent then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub encrypted_by_period: Option<HashMap<String, i32>>,
+    /// Messages from the window the user removed (`own`) or removed as moderator (`others`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub messages_removed: Option<MessagesRemoved>,
 }
 
 impl Stats {
+    /// Parse stats JSON, refusing any `schema_version` other than [`SCHEMA_VERSION`].
+    pub fn from_json(json: &str) -> Result<Self> {
+        #[derive(Deserialize)]
+        struct Version {
+            schema_version: i32,
+        }
+        let found = serde_json::from_str::<Version>(json)
+            .context("Failed to read schema_version")?
+            .schema_version;
+        if found != SCHEMA_VERSION {
+            anyhow::bail!(
+                "This stats file is schema v{found}; this version of my reads v{SCHEMA_VERSION}. Scan the period again."
+            );
+        }
+        serde_json::from_str(json).context("Failed to parse stats JSON")
+    }
+
     pub fn load_from_file(path: &Path) -> Result<Self> {
         let content = std::fs::read_to_string(path)
             .with_context(|| format!("Failed to read stats file: {}", path.display()))?;
 
-        let stats: Stats = serde_json::from_str(&content)
-            .with_context(|| format!("Failed to parse JSON from: {}", path.display()))?;
-
-        Ok(stats)
+        Self::from_json(&content).with_context(|| format!("Invalid stats file: {}", path.display()))
     }
 
     #[cfg(test)]
@@ -372,6 +609,54 @@ mod tests {
     }
 
     #[test]
+    fn from_json_rejects_other_schema_version() {
+        let v3 = std::fs::read_to_string("examples/stats/example-stats.json")
+            .unwrap()
+            .replace("\"schema_version\": 4", "\"schema_version\": 3");
+        let err = Stats::from_json(&v3).unwrap_err().to_string();
+        assert!(
+            err.contains("schema v3; this version of my reads v4. Scan the period again."),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn calls_and_spaces_round_trip() {
+        let json = std::fs::read_to_string("examples/stats/example-stats.json").unwrap();
+        let s = Stats::from_json(&json).unwrap();
+        assert!(!s.spaces.as_ref().unwrap().tree.is_empty());
+        assert_eq!(s.calls.as_ref().unwrap().longest_minutes, Some(45));
+        let again = serde_json::to_value(&s).unwrap();
+        let orig: serde_json::Value = serde_json::from_str(&json).unwrap();
+        for key in ["calls", "spaces"] {
+            assert_eq!(again[key], orig[key], "{key}");
+        }
+    }
+
+    #[test]
+    fn from_json_reads_federation_fields() {
+        let s = Stats::from_json(
+            &std::fs::read_to_string("examples/stats/example-stats.json").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(s.schema_version, 4);
+        assert_eq!(s.federation.unwrap().people.end, 1412);
+        assert_eq!(s.room_versions.unwrap()["10"], 14);
+        assert_eq!(s.spaces.unwrap().total, 7);
+        let rooms = s.rooms.unwrap();
+        assert!(rooms
+            .messages_by_room_type_by_period
+            .unwrap()
+            .contains_key("2026-03"));
+        assert!(rooms.top_by_type.unwrap().dm.is_some());
+        assert!(s.reactions.unwrap().given_top_by_period.is_some());
+        assert!(s.calls.unwrap().by_period.is_some());
+        let fun = s.fun.unwrap();
+        assert!(fun.encrypted_by_period.is_some());
+        assert_eq!(fun.messages_removed.unwrap().own, 19);
+    }
+
+    #[test]
     fn test_load_schema() {
         let schema_path = get_schema_path();
         let result = Stats::load_schema(&schema_path);
@@ -393,7 +678,7 @@ mod tests {
 
         // Verify the loaded stats
         let stats = result.unwrap();
-        assert_eq!(stats.schema_version, 3);
+        assert_eq!(stats.schema_version, 4);
         assert_eq!(stats.scope.kind, ScopeKind::Year);
         assert_eq!(stats.scope.key, "2026");
     }
