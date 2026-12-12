@@ -1135,10 +1135,12 @@ fn spaces_card(stats: &Stats) -> Option<Card> {
         }),
         positive(Some(spaces.depth))
             .map(|n| (format_number(n), format!("{} deep", plural(n, "level")))),
-        Some((
-            format_number(loose),
-            format!("{} on their own", plural(loose, "room")),
-        )),
+        positive(Some(loose)).map(|n| {
+            (
+                format_number(n),
+                format!("{} on their own", plural(n, "room")),
+            )
+        }),
     ]
     .into_iter()
     .flatten()
@@ -2388,6 +2390,17 @@ mod tests {
         }
         let life = render(&load("example-stats-life.json"), false).unwrap();
         assert!(!card(&life, "7-spaces").contains("since"));
+    }
+
+    #[test]
+    fn spaces_card_hides_zero_rooms_on_their_own() {
+        let mut stats = example();
+        let s = stats.spaces.as_mut().unwrap();
+        s.rooms = s.rooms_in_space;
+        let deck = render(&stats, false).unwrap();
+        let svg = card(&deck, "7-spaces");
+        assert!(!svg.contains("on their own"));
+        assert_eq!(svg.matches("rx=\"32\"").count(), 3);
     }
 
     #[test]
