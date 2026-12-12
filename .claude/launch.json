@@ -1,0 +1,19 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "web",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "--bind", "127.0.0.1", "--directory", "web", "8080"],
+      "port": 8080,
+      "url": "http://localhost:8080"
+    },
+    {
+      "name": "mock",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "--bind", "127.0.0.1", "8081"],
+      "port": 8081,
+      "url": "http://localhost:8081"
+    }
+  ]
+}
