@@ -1,16 +1,18 @@
 // UI of the web app. The Rust side (src/lib.rs, built into pkg/) does the work.
-import init, { Login, Session, render_report, render_cards } from "./pkg/my_web.js";
+import init, { Login, Session, render_report, render_cards, render_details } from "./pkg/my_web.js";
 
 const $ = (id) => document.getElementById(id);
 // `login`: a login in progress (server found); `session`: logged in.
 let login, session;
 
+// The home screen and the deck each have a status line.
 function status(text) {
-  $("status").textContent = text;
+  $("status").textContent = $("deck-status").textContent = text;
 }
 
 // Runs a task with the controls disabled, but those of class "live" (cancel
-// buttons); errors go to the status line.
+// buttons, and the deck's chevrons, whose state go() sets); errors go to the
+// status line.
 async function run(task) {
   const controls = document.querySelectorAll("button:not(.live), input, select");
   controls.forEach((c) => (c.disabled = true));
@@ -38,46 +40,371 @@ function showAccount(panel) {
   if (session) $("user-id").textContent = session.user_id;
 }
 
+// The deck screen: the share cards in a carousel. `cards`: render_cards'
+// output, each with a blob URL; `details`: render_details' output; `name`:
+// the CLI's file name prefix (`my-year-2026`, `my-life`); `current`: index of
+// the card shown; `open`: whether the details sheet is up.
+const track = document.querySelector("#deck .track");
+let cards = [];
+let details = [];
+let name;
+let current = 0;
+let open = false;
+
 // `note`: a short line shown next to the period, e.g. "2 rooms skipped".
 function showReport(statsJson, note = "") {
+  const deck = JSON.parse(render_cards(statsJson));
+  details = JSON.parse(render_details(statsJson));
   const html = render_report(statsJson, "html");
   const md = render_report(statsJson, "md");
-  // Sandboxed: the report runs no script and cannot reach this page.
-  $("report").srcdoc = html;
+  const { scope, account, coverage } = JSON.parse(statsJson);
 
   // Same file names as the CLI.
-  const { type, key } = JSON.parse(statsJson).scope;
-  const name = type === "life" ? "my-life" : `my-${type}-${key}`;
+  const { type, key } = scope;
+  name = type === "life" ? "my-life" : `my-${type}-${key}`;
   download("dl-stats", statsJson, "application/json", `stats-${key}.json`);
   download("dl-html", html, "text/html", `${name}.html`);
   download("dl-md", md, "text/markdown", `${name}.md`);
-  // The share deck, one SVG file per card, named like the CLI's.
-  cards = JSON.parse(render_cards(statsJson)).map(({ slug, svg }) => ({ file: `${name}-card-${slug}.svg`, svg }));
-  $("report-period").textContent =
-    type === "life" ? "All time" : `${type[0].toUpperCase()}${type.slice(1)} ${key}`;
-  $("report-note").textContent = note;
+  $("deck-period").textContent = type === "life" ? "All time" : `${type[0].toUpperCase()}${type.slice(1)} ${key}`;
+  const displayName = document.createElement("b");
+  displayName.textContent = account.display_name ?? "";
+  $("deck-account").replaceChildren(displayName, ` ${account.user_id}`);
+  const utds = coverage.undecrypted_events;
+  $("deck-notes").replaceChildren(
+    ...[note, utds && `${utds} UTD${utds > 1 ? "s" : ""}`].filter(Boolean).map((text) => {
+      const span = document.createElement("span");
+      span.className = "note";
+      span.textContent = text;
+      return span;
+    }),
+  );
 
+  cards.forEach((card) => URL.revokeObjectURL(card.url));
+  cards = deck.map((card) => ({ ...card, url: URL.createObjectURL(new Blob([card.svg], { type: "image/svg+xml" })) }));
+  // Card 9 is one figure; the switch picks its variant.
+  const shown = cards.filter((card) => card.slug !== "9-terminal");
+  track.replaceChildren(
+    ...shown.map(() => {
+      const figure = document.createElement("figure");
+      figure.className = "card";
+      figure.tabIndex = -1; // focus returns here when the details close
+      figure.append(new Image());
+      return figure;
+    }),
+  );
+  shown.forEach((card, i) => showCard(track.children[i], card));
+  showVariant("9-poster");
+  document.querySelector("#deck .dots").replaceChildren(
+    ...shown.map((_, i) => {
+      const dot = document.createElement("button");
+      dot.type = "button";
+      dot.dataset.i = i;
+      dot.setAttribute("aria-label", `Card ${i + 1}`);
+      return dot;
+    }),
+  );
+
+  closeSheet(false);
+  $("deck-status").textContent = "";
   $("home").hidden = true;
-  $("report-view").hidden = false;
+  $("deck").hidden = false;
+  track.style.scrollBehavior = "auto";
+  go(0);
+  track.style.scrollBehavior = "";
 }
 
-$("report-close").addEventListener("click", () => {
-  $("report-view").hidden = true;
+function showCard(figure, { slug, url, alt }) {
+  figure.dataset.slug = slug;
+  const img = figure.querySelector("img");
+  img.src = url;
+  img.alt = alt;
+}
+
+function showVariant(slug) {
+  showCard(track.querySelector('[data-slug^="9-"]'), cards.find((card) => card.slug === slug));
+  for (const b of $("variant").children) b.setAttribute("aria-pressed", b.dataset.slug === slug);
+}
+$("variant").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button");
+  if (b) showVariant(b.dataset.slug);
+});
+
+function setCurrent(i) {
+  const moved = i !== current;
+  current = i;
+  [...track.children].forEach((figure, k) => figure.classList.toggle("on", k === i));
+  for (const dot of document.querySelectorAll("#deck .dots button")) dot.setAttribute("aria-current", +dot.dataset.i === i);
+  for (const arrow of document.querySelectorAll("#deck [data-step]")) {
+    arrow.disabled = +arrow.dataset.step < 0 ? i === 0 : i === track.children.length - 1;
+  }
+  const summary = track.children[i].dataset.slug.startsWith("9-");
+  $("hint").hidden = summary;
+  $("variant").hidden = !summary;
+  // The sheet follows the card; card 9 has no details.
+  if (open && moved) summary ? closeSheet() : showDetails();
+}
+
+// Scrolls card `i` to the centre and makes it current.
+function go(i) {
+  i = Math.max(0, Math.min(track.children.length - 1, i));
+  const figure = track.children[i];
+  track.scrollTo({ left: figure.offsetLeft - (track.clientWidth - figure.offsetWidth) / 2 });
+  setCurrent(i);
+}
+
+// Swipes scroll the track natively; once it settles, the card nearest the centre is current.
+let settle;
+track.addEventListener(
+  "scroll",
+  () => {
+    clearTimeout(settle);
+    settle = setTimeout(() => {
+      const mid = track.scrollLeft + track.clientWidth / 2;
+      const distance = (figure) => Math.abs(figure.offsetLeft + figure.offsetWidth / 2 - mid);
+      const nearest = [...track.children].reduce((best, figure, k, all) => (distance(figure) < distance(all[best]) ? k : best), 0);
+      if (nearest !== current) setCurrent(nearest);
+    }, 40);
+  },
+  { passive: true },
+);
+
+$("deck").addEventListener("click", (ev) => {
+  const step = ev.target.closest("[data-step]");
+  const dot = ev.target.closest(".dots button");
+  const figure = ev.target.closest(".card");
+  if (step) go(current + +step.dataset.step);
+  else if (dot) go(+dot.dataset.i);
+  else if (figure && figure !== track.children[current]) go([...track.children].indexOf(figure));
+  // Tapping the current card toggles its details, unless the tap ended a swipe.
+  else if (figure && performance.now() - lastSwipe > 400) open ? closeSheet() : openSheet();
+});
+
+document.addEventListener("keydown", (ev) => {
+  if ($("deck").hidden || ev.altKey || ev.ctrlKey || ev.metaKey || $("actions").matches(":popover-open")) return;
+  if (ev.key === "Escape" && open) return closeSheet();
+  // In the sheet's tabs, arrows switch tabs.
+  if (ev.target.closest("details, input, select, textarea")) return;
+  if (ev.key === "ArrowLeft") go(current - 1);
+  else if (ev.key === "ArrowRight") go(current + 1);
+  else if (ev.key === "ArrowDown" && !open) openSheet();
+  // ↑ scrolls the details back to the top first.
+  else if (ev.key === "ArrowUp" && open && $("dbody").scrollTop <= 0) closeSheet();
+  else return;
+  ev.preventDefault();
+});
+
+// The details sheet: down opens, up closes.
+// Open, the card shrinks above it to scale --s, so that it stays in view.
+function showDetails() {
+  const { title, html } = details.find((d) => d.slug === track.children[current].dataset.slug);
+  $("dtitle").textContent = title;
+  $("dbody").innerHTML = html; // render_details' output: its text is escaped
+  $("dbody").scrollTop = 0;
+  hideTip();
+  // A chart value shows in #tip at once, not in the native <title> tooltip's delay.
+  for (const title of $("dbody").querySelectorAll("[data-period] > title")) {
+    title.parentElement.dataset.tip = title.textContent;
+    title.parentElement.setAttribute("aria-label", title.textContent);
+    title.remove();
+  }
+}
+
+function setScale() {
+  const card = track.children[current].offsetHeight + 24;
+  const room = innerHeight * 0.4 - document.querySelector(".deckbar").offsetHeight - 54;
+  $("deck").style.setProperty("--s", Math.max(0.25, Math.min(1, room / card)));
+}
+addEventListener("resize", () => open && setScale());
+
+function openSheet() {
+  if (open || $("deck").hidden || track.children[current].dataset.slug.startsWith("9-")) return;
+  open = true;
+  showDetails();
+  setScale();
+  $("deck").classList.add("open");
+  $("sheet").inert = false;
+  $("hint").setAttribute("aria-expanded", "true");
+  $("close").focus({ preventScroll: true });
+}
+
+function closeSheet(refocus = true) {
+  if (!open) return;
+  open = false;
+  hideTip();
+  $("deck").classList.remove("open");
+  $("sheet").inert = true;
+  $("hint").setAttribute("aria-expanded", "false");
+  if (refocus) track.children[current].focus({ preventScroll: true });
+}
+
+$("hint").addEventListener("click", openSheet);
+$("close").addEventListener("click", () => closeSheet());
+
+// A vertical swipe on the card or a drag of the sheet's edge: up opens, down
+// closes. Horizontal swipes stay native scrolling (the track's touch-action:
+// pan-x cancels the pointer when the browser takes them over).
+let swipe;
+let lastSwipe = -Infinity;
+for (const el of [track, $("hint")]) {
+  el.addEventListener("pointerdown", (ev) => (swipe = { x: ev.clientX, y: ev.clientY }));
+}
+addEventListener("pointercancel", () => (swipe = undefined));
+addEventListener("pointerup", (ev) => {
+  if (!swipe) return;
+  const dx = ev.clientX - swipe.x;
+  const dy = ev.clientY - swipe.y;
+  swipe = undefined;
+  // Any drag, a horizontal mouse drag included, is not a tap on the card.
+  if (Math.abs(dx) > 10 || Math.abs(dy) > 10) lastSwipe = performance.now();
+  if (Math.abs(dy) <= 40 || Math.abs(dy) <= 1.5 * Math.abs(dx)) return;
+  dy < 0 ? openSheet() : closeSheet();
+});
+document.querySelector("#deck .stage").addEventListener(
+  "wheel",
+  (ev) => {
+    if (ev.deltaY >= 20 && ev.deltaY > Math.abs(ev.deltaX)) openSheet();
+  },
+  { passive: true },
+);
+
+// Dragging the sheet's head down: the sheet follows, and closes past 70 px.
+let dragFrom;
+$("shead").addEventListener("pointerdown", (ev) => {
+  if (!ev.target.closest("button")) dragFrom = ev.clientY;
+});
+addEventListener("pointermove", (ev) => {
+  if (dragFrom === undefined) return;
+  $("sheet").style.transition = "none";
+  $("sheet").style.transform = `translateY(${Math.max(0, ev.clientY - dragFrom)}px)`;
+});
+addEventListener("pointerup", (ev) => {
+  if (dragFrom === undefined) return;
+  const dy = ev.clientY - dragFrom;
+  dragFrom = undefined;
+  $("sheet").style.transition = $("sheet").style.transform = "";
+  if (dy > 70) closeSheet();
+});
+
+// Linked hover: a period's marks light up in every chart of the details.
+const highlight = (key) => {
+  for (const el of $("dbody").querySelectorAll("[data-period]")) el.classList.toggle("hl", el.dataset.period === key);
+};
+// The hovered mark's value, just above the pointer and kept in the viewport.
+// Text, highlight and size change only with the mark; a move only places it.
+let tipMark = null;
+let tipWidth, tipHeight;
+function showTip(ev) {
+  const mark = ev.target.closest("[data-tip]");
+  const tip = $("tip");
+  if (mark !== tipMark) {
+    tipMark = mark;
+    highlight(mark?.dataset.period);
+    tip.hidden = !mark;
+    if (!mark) return;
+    tip.textContent = mark.dataset.tip;
+    [tipWidth, tipHeight] = [tip.offsetWidth, tip.offsetHeight];
+  }
+  if (!mark) return;
+  tip.style.left = `${Math.max(4, Math.min(innerWidth - tipWidth - 4, ev.clientX - tipWidth / 2))}px`;
+  tip.style.top = `${Math.max(4, ev.clientY - tipHeight - 12)}px`;
+}
+function hideTip() {
+  tipMark = null;
+  $("tip").hidden = true;
+  highlight();
+}
+$("dbody").addEventListener("pointerover", showTip);
+$("dbody").addEventListener("pointermove", showTip);
+// A tapped mark's value stays until the next tap elsewhere, a scroll, a card change or the sheet closing.
+$("dbody").addEventListener("pointerout", (ev) => ev.pointerType === "touch" || hideTip());
+$("dbody").addEventListener("scroll", hideTip, { passive: true });
+addEventListener("pointerdown", (ev) => ev.target.closest("[data-tip]") || hideTip());
+
+// Card actions, on the card shown (card 9: the variant shown). The PNG is
+// drawn when the menu opens, so Copy and Share run within the click's user
+// activation.
+const shownCard = () => cards.find((card) => card.slug === track.children[current].dataset.slug);
+const action = (act) => $("actions").querySelector(`[data-act="${act}"]`);
+action("copy").hidden = !window.ClipboardItem;
+action("share").hidden = !navigator.canShare?.({ files: [new File([], "card.png", { type: "image/png" })] });
+let png;
+$("actions").addEventListener("toggle", (ev) => {
+  if (ev.newState !== "open") return;
+  // Just above the button, right-aligned with it.
+  const button = $("cardbtn").getBoundingClientRect();
+  const menu = $("actions");
+  menu.style.left = `${Math.max(8, button.right - menu.offsetWidth)}px`;
+  menu.style.top = `${Math.max(8, button.top - menu.offsetHeight - 8)}px`;
+  png = svgToPng(shownCard().svg);
+});
+$("actions").addEventListener("click", (ev) => {
+  const act = ev.target.closest("button")?.dataset.act;
+  if (!act) return;
+  $("actions").hidePopover();
+  const { slug, svg } = shownCard();
+  const file = `${name}-card-${slug}`;
+  run(async () => {
+    if (act === "copy") {
+      // The promise itself: Safari needs the write within the click.
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      status("Copied");
+    } else if (act === "png") {
+      saveBlob(await png, `${file}.png`);
+    } else if (act === "svg") {
+      saveBlob(new Blob([svg], { type: "image/svg+xml" }), `${file}.svg`);
+    } else {
+      const files = [new File([await png], `${file}.png`, { type: "image/png" })];
+      // Closing the share sheet is not an error.
+      await navigator.share({ files }).catch((e) => {
+        if (e.name !== "AbortError") throw e;
+      });
+    }
+  });
+});
+
+$("dl-cards").addEventListener("click", () =>
+  run(async () => {
+    for (const { slug, svg } of cards) saveBlob(await svgToPng(svg), `${name}-card-${slug}.png`);
+  }),
+);
+$("downloads").addEventListener("click", (ev) => {
+  if (ev.target.closest("a, button")) $("downloads").open = false;
+});
+
+// SVG text to a 1080x1920 PNG, drawn locally.
+async function svgToPng(svg) {
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1920;
+    canvas.getContext("2d").drawImage(img, 0, 0, 1080, 1920);
+    return await new Promise((resolve, reject) =>
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG export failed"))), "image/png"),
+    );
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function saveBlob(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+$("deck-back").addEventListener("click", () => {
+  closeSheet(false);
+  $("deck").hidden = true;
   $("home").hidden = false;
 });
 
 // Local blob link: the file never leaves the browser.
-let cards = [];
-$("dl-cards").addEventListener("click", () => {
-  for (const { file, svg } of cards) {
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-    a.download = file;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
-});
-
 function download(id, text, type, filename) {
   const a = $(id);
   if (a.href) URL.revokeObjectURL(a.href);
@@ -327,8 +654,8 @@ $("crawl").addEventListener("submit", (ev) => {
         rooms.update(progress);
       }, skip);
       const note = skipped ? `${skipped} room${skipped > 1 ? "s" : ""} skipped` : "";
-      showReport(stats, note);
       status(`✓ Scanned ${scope}${note && ` - ${note}`}`);
+      showReport(stats, note);
     } finally {
       clearInterval(timer);
     }
@@ -419,8 +746,8 @@ $("stats-file").addEventListener("change", (ev) => {
   const file = ev.target.files[0];
   if (!file) return;
   run(async () => {
-    showReport(await file.text());
     status(`Report from ${file.name}`);
+    showReport(await file.text());
   });
 });
 

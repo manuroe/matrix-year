@@ -12,7 +12,7 @@ web/index.html + app.js (UI, no framework)
 web/src/lib.rs (crate my-web, wasm)  ──►  my (this repo's lib, built for wasm)
         │                                   ├─ sdk::client_builder (IndexedDB variant), stay_offline, sync_encryption_state
         │                                   ├─ commands::crawl: discovery, crawl_room, pagination, stats_builder
-        │                                   └─ stats, window, commands::render (md, html, card)
+        │                                   └─ stats, window, commands::render (md, html, card, detail)
         ▼
 matrix-sdk 0.20 (wasm, features e2e-encryption + indexeddb + js)
         │ fetch()                       │ IndexedDB
@@ -53,7 +53,7 @@ user's homeserver               state, crypto, event-cache and media stores
 | Crawl: discovery, per-room pagination, stats | Shared code |
 | Crawl DB (`db.sqlite`), `decision` | Not ported. Only the rule for never-crawled rooms applies: rooms whose latest event predates the window are skipped |
 | Room cache (`crawl::room_cache`) | Shared: rooms unchanged since the last crawl of the window come from the IndexedDB state store; the others are re-read, from the IndexedDB event cache for events fetched before |
-| Render | Shared `render::html` (shown in a sandboxed iframe), `render::md` and `render::card` (the share deck, every card as an SVG download), in full mode; `render_report` and `render_cards` in `web/src/lib.rs` |
+| Render | Shared, in full mode. `render::card`: the share cards, shown on the deck screen as a carousel of 9 cards (card 9, the summary, with a Poster/Terminal switch), each with Copy, Save as PNG (rasterised on a canvas at 1080×1920), Save as SVG and Share. `render::detail`: each card's private details (cards 1 to 8), in a sheet that rises under the card on demand; a chart shows its values on hover. `render::html` and `render::md`: downloads only. `render_report`, `render_cards` and `render_details` in `web/src/lib.rs` |
 | `status`, `reset`, multi-account | Not yet |
 | SDK logs (`sdk_logs/sdk.log`) | None: no tracing subscriber is installed. Panics go to the console |
 
@@ -64,12 +64,12 @@ user's homeserver               state, crypto, event-cache and media stores
   supports `wasm32-unknown-unknown` with `default-features = false` and the
   `indexeddb` + `js` features (`ClientBuilder::indexeddb_store`).
 - **wasm-pack + plain ES module, no JS framework or bundler**: the UI is a few
-  forms and a report; `wasm-pack build --target web` emits `pkg/my_web.js`,
+  forms and a deck screen; `wasm-pack build --target web` emits `pkg/my_web.js`,
   which `app.js` imports. No Node toolchain, no npm dependencies.
 - **No custom server**: any static file server works locally; GitHub Pages in
   production.
 - **Content-Security-Policy** in `index.html`: scripts, styles and images from
-  the site only, `connect-src` to `https:` (any homeserver) and localhost.
+  the site only (images also from `blob:`, for the card images), `connect-src` to `https:` (any homeserver) and localhost.
   OAuth 2.0 needed no change: the authorization server's endpoints
   (registration, token, revocation) are `https:` too, and its login page opens
   in a popup, which the CSP does not govern. `oauth-callback.html` has its own,
@@ -185,7 +185,7 @@ CLI passes one that is always false); the web app's checks a JS `Set` of room
 IDs filled by the Skip buttons. A skipped room keeps what was read: its
 partial counts go into the stats and its events stay in the event cache. It
 is not stored in the room cache, so the next scan finishes it from where it
-stopped, without refetching. The report bar then says how many rooms were
+stopped, without refetching. The deck's header then says how many rooms were
 skipped.
 
 ## Aurora findings
@@ -298,7 +298,7 @@ without MAS), each with cross-signing set up and another logged-in client
 Common steps:
 
 1. Build and serve as above, open <http://localhost:8080> in a private window.
-2. Open a stats file (e.g. `examples/stats/example-stats.json`): the report
+2. Open a stats file (e.g. `examples/stats/example-stats.json`): the deck
    shows; no account needed.
 3. During every step, watch the network panel: requests go to `localhost`,
    the homeserver and, for MAS, its authorization server only. A CORS error

@@ -88,7 +88,7 @@ input:focus-visible, select:focus-visible, button:focus-visible, summary:focus-v
   outline: 2px solid var(--accent); outline-offset: 1px;
 }
 
-button, summary, .report-bar a {
+button, summary {
   font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--accent); background: var(--accent); color: var(--on-accent);
 }
@@ -136,14 +136,166 @@ progress::-moz-progress-bar { background: var(--accent); }
 .roomlog li.failed { color: var(--warn); }
 .roomlog li.failed::after { content: "✗"; color: var(--warn); }
 
-/* Report: a slim bar, the iframe takes the rest of the viewport. */
-#report-view { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
-.report-bar {
-  display: flex; flex-wrap: wrap; gap: 8px 10px; justify-content: space-between; align-items: center;
-  padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--paper); font-size: 0.88rem;
+/* Deck screen: the cards in a carousel,
+   the current one large, its neighbours peeking. --ch / --cw: card size. */
+#deck {
+  --ch: max(min(360px, calc(86vw * 16 / 9)), min(calc(86vw * 16 / 9), calc(100dvh - 250px), 780px));
+  --cw: calc(var(--ch) * 9 / 16);
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; overflow-x: hidden;
 }
-.report-bar button, .report-bar summary { padding: 6px 12px; }
-#report { flex: 1; width: 100%; border: 0; background: var(--paper); }
+.deckbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 12px 20px; border-bottom: 1px solid var(--line); font-size: 0.88rem; }
+.deckbar h1 { font-size: 20px; line-height: 1.2; margin: 0; }
+.deckbar button, .deckbar summary { padding: 6px 12px; }
+.acct { color: var(--muted); font-size: 14px; }
+.acct b { color: var(--fg); font-weight: 600; }
+#deck-notes .note { font-size: 12px; border: 1px solid var(--line); border-radius: 99px; padding: 2px 10px; }
+.grow { flex: 1; }
+
+.stage { position: relative; }
+.track {
+  display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+  padding: 12px calc(50% - var(--cw) / 2); scroll-behavior: smooth; overscroll-behavior-x: contain; touch-action: pan-x;
+  -webkit-user-select: none; user-select: none; /* a vertical mouse swipe opens the details; it must not select the cards */
+}
+.track::-webkit-scrollbar { display: none; }
+.card {
+  flex: none; width: var(--cw); height: var(--ch); margin: 0; scroll-snap-align: center; border-radius: 18px; overflow: hidden;
+  background: #000; box-shadow: 0 14px 40px #0009; transform: scale(0.9); opacity: 0.5; transition: transform 0.25s, opacity 0.25s; cursor: pointer;
+}
+.card.on { transform: none; opacity: 1; }
+@media (hover: hover) { .card:not(.on):hover { opacity: 0.8; transform: scale(0.92); transition-duration: 0.1s; } }
+.card img { display: block; width: 100%; height: 100%; pointer-events: none; }
+
+.nav { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.nav button { border: 0; background: none; padding: 0; }
+.arrow { width: 28px; height: 28px; border-radius: 8px; color: var(--muted); font-size: 20px; font-weight: 400; line-height: 1; display: grid; place-items: center; }
+.arrow:hover { color: var(--accent); }
+.arrow:disabled { opacity: 0.3; }
+@media (pointer: coarse) { .arrow { display: none; } }
+.dots { display: flex; justify-content: center; gap: 10px; padding: 4px 0; min-width: 120px; }
+.dots button { width: 10px; height: 10px; border-radius: 50%; background: var(--line); position: relative; }
+.dots button::after { content: ""; position: absolute; inset: -8px; }
+.dots button[aria-current="true"] { background: var(--accent); transform: scale(1.25); }
+#deck-status { margin: 8px 20px 0; text-align: center; font-size: 0.88rem; color: var(--muted); }
+#deck-status:empty { display: none; }
+
+/* The closed sheet's edge, pinned to the bottom; on card 9 the Poster/Terminal switch takes its place. */
+.hint {
+  position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); width: min(720px, 100%); z-index: 5;
+  background: var(--paper); border: 1px solid var(--line); border-bottom: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 24px #0006;
+  color: var(--muted); font-size: 13px; font-weight: 400; padding: 8px 14px calc(10px + env(safe-area-inset-bottom));
+}
+button.hint::before { content: ""; display: block; width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 6px; }
+button.hint:hover { color: var(--fg); }
+#variant { display: flex; justify-content: center; gap: 4px; }
+#variant button { border: 0; background: none; color: var(--muted); font-size: 13px; padding: 6px 14px; border-radius: 99px; }
+#variant button[aria-pressed="true"] { background: var(--soft); color: var(--fg); }
+
+/* Save/share: a round button on the current card's bottom-right; page UI, never in the image. */
+.cardbtn {
+  position: absolute; z-index: 2; right: calc(50% - var(--cw) / 2 + 12px); bottom: 24px; width: 36px; height: 36px; padding: 0;
+  border-radius: 50%; border: 1px solid #fff3; background: #0008; backdrop-filter: blur(6px); color: #fff; display: grid; place-items: center; opacity: 0.75;
+}
+.cardbtn:hover, .cardbtn:focus-visible { opacity: 1; border-color: var(--accent); }
+.cardbtn svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.cardmenu {
+  position: fixed; inset: auto; margin: 0; padding: 6px; min-width: 170px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--paper); color: var(--fg); box-shadow: 0 12px 32px #000a;
+}
+.cardmenu button, .menu button {
+  display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font-weight: 400; padding: 8px 12px; border-radius: 8px; font-size: 14px;
+}
+.cardmenu button:hover, .menu button:hover { background: var(--soft); }
+
+/* Details sheet: rises from the bottom; the card shrinks above it (app.js sets --s).
+   A centred column of readable width on wide screens. */
+.stage { transform-origin: 50% 0; transition: transform 0.3s, margin-bottom 0.3s; }
+#deck.open .stage { transform: scale(var(--s, 0.45)); margin-bottom: calc((var(--s, 0.45) - 1) * (var(--ch) + 24px)); }
+#deck.open .hint, #deck.open .cardbtn { display: none; }
+button.hint { touch-action: none; }
+.sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 720px; height: 60dvh; z-index: 30; display: flex; flex-direction: column;
+  background: var(--bg); border: 1px solid var(--line); border-bottom: 0; border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px #0008;
+  transform: translateY(100%); visibility: hidden; transition: transform 0.3s, visibility 0s 0.3s;
+}
+#deck.open .sheet { transform: none; visibility: visible; transition: transform 0.3s, visibility 0s; }
+.shead { flex: none; padding: 8px 16px; border-bottom: 1px solid var(--line); touch-action: none; cursor: grab; user-select: none; }
+.grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 8px; }
+.hrow { display: flex; align-items: baseline; gap: 12px; }
+.hrow h2 { font-size: 22px; line-height: 1.2; margin: 0; flex: 1; }
+.sheet .x {
+  background: none; border: 0; color: var(--muted); font-size: 26px; font-weight: 400; line-height: 1; width: 44px; height: 44px;
+  padding: 0; margin: -8px -10px -8px 0; border-radius: 10px; align-self: center;
+}
+.sheet .x:hover { color: var(--fg); background: var(--soft); }
+.sbody { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; touch-action: pan-y; padding: 0 16px 40px; }
+
+/* Detail fragments (src/commands/render/detail.rs). Chart colours are SVG attributes. */
+.dsec { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; margin-top: 16px; font-size: 14px; }
+.dsec h3 { font-size: 17px; line-height: 1.3; margin: 0 0 2px; }
+.dsec p { margin: 8px 0; }
+.dsec .take { color: var(--accent); margin: 0 0 10px; }
+.sbody .none { color: var(--muted); margin: 16px 0; }
+.chart { display: block; width: 100%; height: auto; color: var(--fg); margin: 8px 0; }
+.chart g.hl .band { fill: currentColor; fill-opacity: 0.1; }
+.chart rect.hl { stroke: var(--fg); stroke-width: 1; }
+/* A chart value on hover (app.js positions it), instead of the native tooltip's delay. */
+.tip {
+  position: fixed; z-index: 40; pointer-events: none; max-width: min(320px, calc(100vw - 8px)); padding: 4px 10px; border-radius: 8px;
+  background: var(--fg); color: var(--bg); font-size: 13px; line-height: 1.4; box-shadow: 0 4px 14px #0006;
+}
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); font-size: 13px; }
+.swatch { width: 10px; height: 10px; margin-right: 6px; vertical-align: -1px; }
+.facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 8px 0; }
+.facts div { display: flex; flex-direction: column-reverse; background: var(--soft); border-radius: 10px; padding: 8px 12px; }
+.facts dt { font-size: 12px; color: var(--muted); }
+.facts dd { margin: 0; font: 700 18px/1.25 var(--serif); }
+.rows { list-style: none; margin: 4px 0; padding: 0; }
+.rows li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.rows li:first-child { border-top: 0; }
+.rows .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rows .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+.rbar { grid-column: 1 / -1; display: block; width: 100%; height: 4px; }
+.tabs { margin-top: 6px; }
+.tabs input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.tabs label { display: inline-block; padding: 3px 12px; border-radius: 99px; color: var(--muted); font-size: 13px; cursor: pointer; }
+.tabs input:checked + label { background: var(--soft); color: var(--fg); }
+.tabs input:focus-visible + label { outline: 2px solid var(--accent); }
+.tabs .panel { display: none; max-width: none; } /* not the home screen's .panel */
+.tabs input:nth-of-type(1):checked ~ .panel:nth-of-type(1),
+.tabs input:nth-of-type(2):checked ~ .panel:nth-of-type(2),
+.tabs input:nth-of-type(3):checked ~ .panel:nth-of-type(3),
+.tabs input:nth-of-type(4):checked ~ .panel:nth-of-type(4) { display: block; }
+.rules { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.rules th, .rules td { text-align: left; padding: 5px 8px 5px 0; border-top: 1px solid var(--line); font-weight: 400; }
+.rules tr:first-child th { border-top: 0; color: var(--muted); font-size: 12px; }
+.rules tr.hit { color: var(--accent); font-weight: 600; }
+.rules tr.hit th { font-weight: 600; }
+
+@media (max-width: 600px) {
+  .deckbar { padding: 10px 12px; gap: 8px; }
+  .deckbar h1 { font-size: 17px; }
+  .acct { font-size: 12px; order: 5; width: 100%; }
+  .sbody { padding: 0 12px 40px; }
+}
+/* Phone in landscape: the card takes the full height; controls move to the free sides. */
+@media (orientation: landscape) and (max-height: 520px) {
+  #deck { --ch: calc(100dvh - 58px); }
+  .deckbar { padding: 6px 14px; gap: 10px; }
+  .deckbar h1 { font-size: 16px; }
+  .acct { display: none; }
+  .track { padding-top: 6px; padding-bottom: 6px; }
+  .nav { position: fixed; right: 14px; bottom: 12px; flex-direction: column; gap: 8px; }
+  .dots { flex-direction: column; min-width: 0; }
+  .hint { left: 14px; bottom: 12px; transform: none; width: auto; border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; box-shadow: none; }
+  button.hint::before { display: none; }
+  button.hint::after { content: " \2303"; }
+  #deck-status {
+    position: fixed; z-index: 5; left: 14px; bottom: 60px; max-width: calc(50vw - var(--cw) / 2 - 28px); margin: 0; text-align: left;
+    background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 6px 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) { .track { scroll-behavior: auto; } .card, .stage, .sheet, #deck.open .sheet { transition: none; } }
 
 .menu { position: relative; }
 .menu summary { list-style: none; }
@@ -155,10 +307,6 @@ progress::-moz-progress-bar { background: var(--accent); }
 }
 .menu a { background: none; border: 0; color: var(--fg); font-weight: 400; text-decoration: none; padding: 8px 12px; }
 .menu a:hover { background: var(--soft); }
-.menu button {
-  display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font-weight: 400; padding: 8px 12px; border-radius: 8px; font-size: 14px;
-}
-.menu button:hover { background: var(--soft); }
 
 /* oauth-callback.html, in the login popup */
 .callback { max-width: 30rem; margin: 15vh auto; padding: 0 20px; text-align: center; }
