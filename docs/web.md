@@ -166,10 +166,17 @@ cross-signing and backup are never set up or reset.
 
 ## Scan
 
-"Scan my rooms" runs the crawl (`Session.crawl`). The screen shows one bar for
-the rooms, live, then the rooms in progress for over a second (most finish at
-once and would make the list bounce), each with how far back it got, then
-failures.
+"Scan my rooms" runs the crawl (`Session.crawl`). First the status line says
+"Reading room members…" while `fetch_missing` reads the member lists not
+stored yet (every room on a first scan), the bar counting them. Then the
+screen shows one bar for the rooms, live, then the rooms in progress for over
+a second (most finish at once and would make the list bounce), each with how
+far back it got, then failures. After the rooms, the status line says
+"Reading spaces…" while `load_spaces` reads the joined spaces, then "Reading
+room members…" again, on the same bar, while `load_network` updates the
+member lists, like the CLI. The progress object's `members: [done, total]` is
+set during both member steps, and its room list then shows the rooms whose
+member list is being read.
 
 A room scanning for over 10 seconds (a big public room, say) offers "Skip".
 The user decides; nothing is skipped on a timer. `crawl_room` takes a

@@ -66,9 +66,7 @@ fn start() {
 pub fn render_report(stats_json: &str, format: &str) -> Result<String, JsError> {
     use my::commands::render::{card, html, md};
 
-    let stats: my::stats::Stats = serde_json::from_str(stats_json)
-        .context("Not a stats file")
-        .map_err(js_err)?;
+    let stats = parse(stats_json)?;
     match format {
         "html" => html::render(&stats, true),
         "card" => card::render(&stats, true),
@@ -518,11 +516,17 @@ struct CrawlProgress {
     done: usize,
     total: usize,
     window_start: Option<i64>,
-    /// Rooms being read, like the CLI's spinners.
+    /// Rooms being read, like the CLI's spinners; while `members` is set,
+    /// the rooms whose member list is being fetched.
     rooms: Vec<RoomProgress>,
     failed: Vec<String>,
     /// Rooms the user skipped before they were fully read.
     skipped: usize,
+    /// Step outside the room crawl, shown as the status line.
+    phase: Option<&'static str>,
+    /// `[done, total]` rooms whose member list is read; while set, the bar
+    /// shows it instead of `done`/`total`.
+    members: Option<[usize; 2]>,
 }
 
 #[derive(Serialize)]
@@ -565,7 +569,7 @@ async fn crawl_window(
             .filter_map(|r| Some((r.room_id, (r.last_event_id?, r.last_event_ts?))))
             .collect();
 
-    // Spaces hold no conversation: skip them like discovery does.
+    // Spaces hold no conversation: never crawled as rooms (`spaces` reads them).
     let joined_rooms: Vec<_> = client
         .joined_rooms()
         .into_iter()
@@ -592,7 +596,45 @@ async fn crawl_window(
         rooms: Vec::new(),
         failed: Vec::new(),
         skipped: 0,
+        phase: None,
+        members: None,
     });
+    report(on_progress, &progress);
+    // Member lists not stored yet, before messages: every room on a first crawl.
+    // The rooms whose member list is read show in the room list, by name.
+    let room_names: HashMap<String, String> = joined_rooms
+        .iter()
+        .map(|room| {
+            let name = room
+                .cached_display_name()
+                .map_or_else(|| room.room_id().to_string(), |n| n.to_string());
+            (room.room_id().to_string(), name)
+        })
+        .collect();
+    let members_progress = |done, total, reading: &[String]| {
+        let mut p = progress.borrow_mut();
+        p.phase = Some("Reading room members…");
+        p.members = Some([done, total]);
+        p.rooms = reading
+            .iter()
+            .map(|id| RoomProgress {
+                name: room_names.get(id).cloned().unwrap_or_else(|| id.clone()),
+                id: id.clone(),
+                oldest_ts: None,
+                newest_ts: None,
+                events: 0,
+            })
+            .collect();
+        drop(p);
+        report(on_progress, &progress);
+    };
+    crawl::members::fetch_missing(client, &cache, &joined_rooms, &latest, members_progress).await;
+    {
+        let mut p = progress.borrow_mut();
+        p.phase = None;
+        p.members = None;
+        p.rooms.clear();
+    }
     report(on_progress, &progress);
     let (user_id_ref, cache_ref, latest_ref, progress_ref) = (&user_id, &cache, &latest, &progress);
     let mut results = futures_util::stream::iter(rooms)
@@ -646,6 +688,7 @@ async fn crawl_window(
             read: result,
             detailed,
             room_type,
+            opened,
         } = crawled;
         {
             let mut p = progress.borrow_mut();
@@ -664,13 +707,56 @@ async fn crawl_window(
                 room_name: Some(name),
                 room_type,
                 stats,
+                opened,
             });
         }
     }
 
-    let stats =
-        stats_builder::build_stats(inputs, &user_id, None, None, &scope, joined_rooms.len())
-            .context("Failed to build account stats")?;
+    let crawled: HashMap<_, _> = inputs
+        .iter()
+        .map(|input| (input.room_id.clone(), &input.stats))
+        .collect();
+    progress.borrow_mut().phase = Some("Reading spaces…");
+    report(on_progress, &progress);
+    let spaces = crawl::spaces::load_spaces(
+        client,
+        &cache,
+        &latest,
+        window_start_ts,
+        window_end_ts,
+        &user_id,
+    )
+    .await;
+
+    let mut network = crawl::members::load_network(
+        client,
+        &cache,
+        &joined_rooms,
+        &latest,
+        &crawled,
+        window_start_ts,
+        members_progress,
+    )
+    .await;
+    {
+        let mut p = progress.borrow_mut();
+        p.phase = None;
+        p.members = None;
+        p.rooms.clear();
+    }
+    report(on_progress, &progress);
+    network.spaces = spaces;
+
+    let stats = stats_builder::build_stats(
+        inputs,
+        &user_id,
+        None,
+        None,
+        &scope,
+        joined_rooms.len(),
+        &network,
+    )
+    .context("Failed to build account stats")?;
     serde_json::to_string_pretty(&stats).context("Failed to serialize stats")
 }
 
@@ -708,6 +794,11 @@ fn random_hex(bytes: usize) -> Result<String> {
         .get_random_values_with_u8_array(&mut buf)
         .map_err(|_| anyhow!("WebCrypto failed"))?;
     Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// No outer context: the status line shows the version message as is.
+fn parse(stats_json: &str) -> Result<my::stats::Stats, JsError> {
+    my::stats::Stats::from_json(stats_json).map_err(js_err)
 }
 
 fn js_err(e: anyhow::Error) -> JsError {
