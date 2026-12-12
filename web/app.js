@@ -1,5 +1,5 @@
 // UI of the web app. The Rust side (src/lib.rs, built into pkg/) does the work.
-import init, { Login, Session, render_report } from "./pkg/my_web.js";
+import init, { Login, Session, render_report, render_cards } from "./pkg/my_web.js";
 
 const $ = (id) => document.getElementById(id);
 // `login`: a login in progress (server found); `session`: logged in.
@@ -51,7 +51,8 @@ function showReport(statsJson, note = "") {
   download("dl-stats", statsJson, "application/json", `stats-${key}.json`);
   download("dl-html", html, "text/html", `${name}.html`);
   download("dl-md", md, "text/markdown", `${name}.md`);
-  download("dl-card", render_report(statsJson, "card"), "image/svg+xml", `${name}.svg`);
+  // The share deck, one SVG file per card, named like the CLI's.
+  cards = JSON.parse(render_cards(statsJson)).map(({ slug, svg }) => ({ file: `${name}-card-${slug}.svg`, svg }));
   $("report-period").textContent =
     type === "life" ? "All time" : `${type[0].toUpperCase()}${type.slice(1)} ${key}`;
   $("report-note").textContent = note;
@@ -66,6 +67,17 @@ $("report-close").addEventListener("click", () => {
 });
 
 // Local blob link: the file never leaves the browser.
+let cards = [];
+$("dl-cards").addEventListener("click", () => {
+  for (const { file, svg } of cards) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    a.download = file;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+});
+
 function download(id, text, type, filename) {
   const a = $(id);
   if (a.href) URL.revokeObjectURL(a.href);

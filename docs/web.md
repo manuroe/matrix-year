@@ -12,7 +12,7 @@ web/index.html + app.js (UI, no framework)
 web/src/lib.rs (crate my-web, wasm)  ──►  my (this repo's lib, built for wasm)
         │                                   ├─ sdk::client_builder (IndexedDB variant), stay_offline, sync_encryption_state
         │                                   ├─ commands::crawl: discovery, crawl_room, pagination, stats_builder
-        │                                   └─ stats, window, commands::render::md
+        │                                   └─ stats, window, commands::render (md, html, card)
         ▼
 matrix-sdk 0.20 (wasm, features e2e-encryption + indexeddb + js)
         │ fetch()                       │ IndexedDB
@@ -53,7 +53,7 @@ user's homeserver               state, crypto, event-cache and media stores
 | Crawl: discovery, per-room pagination, stats | Shared code |
 | Crawl DB (`db.sqlite`), `decision` | Not ported. Only the rule for never-crawled rooms applies: rooms whose latest event predates the window are skipped |
 | Room cache (`crawl::room_cache`) | Shared: rooms unchanged since the last crawl of the window come from the IndexedDB state store; the others are re-read, from the IndexedDB event cache for events fetched before |
-| Render | Shared `render::html` (shown in a sandboxed iframe), `render::md` and `render::card` (share card download), in full mode; `render_report` in `web/src/lib.rs` |
+| Render | Shared `render::html` (shown in a sandboxed iframe), `render::md` and `render::card` (the share deck, every card as an SVG download), in full mode; `render_report` and `render_cards` in `web/src/lib.rs` |
 | `status`, `reset`, multi-account | Not yet |
 | SDK logs (`sdk_logs/sdk.log`) | None: no tracing subscriber is installed. Panics go to the console |
 
