@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>MATRIX WEEK 2026-W12: 1 call, 20 min talking.</title>
+<defs>
+<radialGradient id="g6-calls-0" gradientUnits="userSpaceOnUse" cx="1080" cy="0" r="1150"><stop offset="0" stop-color="#84cc16"/><stop offset="1" stop-color="#84cc16" stop-opacity="0"/></radialGradient>
+<radialGradient id="g6-calls-1" gradientUnits="userSpaceOnUse" cx="0" cy="1920" r="1150"><stop offset="0" stop-color="#ca8a04"/><stop offset="1" stop-color="#ca8a04" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#141a05"/>
+<rect width="1080" height="1920" fill="url(#g6-calls-0)"/>
+<rect width="1080" height="1920" fill="url(#g6-calls-1)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX WEEK 2026-W12</text>
+<text font-size="100" font-weight="800" letter-spacing="-3"><tspan x="72" y="290">1 call,</tspan><tspan x="72" y="400">20 min talking.</tspan></text>
+<line x1="72" y1="770" x2="1008" y2="770" stroke="#fff" stroke-opacity=".25" stroke-width="2"/>
+<rect x="124.9" y="764.0" width="28.0" height="12.0" rx="14.0" fill-opacity=".25"/><rect x="258.6" y="520.0" width="28.0" height="500.0" rx="14.0" fill-opacity="1"/><rect x="392.3" y="764.0" width="28.0" height="12.0" rx="14.0" fill-opacity=".25"/><rect x="526.0" y="764.0" width="28.0" height="12.0" rx="14.0" fill-opacity=".25"/><rect x="659.7" y="764.0" width="28.0" height="12.0" rx="14.0" fill-opacity=".25"/><rect x="793.4" y="764.0" width="28.0" height="12.0" rx="14.0" fill-opacity=".25"/><rect x="927.1" y="764.0" width="28.0" height="12.0" rx="14.0" fill-opacity=".25"/>
+<text x="72.0" y="1074" font-size="28" fill-opacity=".6">Mon</text><text x="473.1" y="1074" font-size="28" fill-opacity=".6">Thu</text><text x="874.3" y="1074" font-size="28" fill-opacity=".6">Sun</text>
+<rect x="72.0" y="1110" width="456.0" height="200" rx="32" fill-opacity=".1"/><text x="112.0" y="1222" font-size="72" font-weight="800" text-anchor="start">20 min</text><text x="112.0" y="1276" font-size="34" fill-opacity=".8" text-anchor="start">average call</text>
+<rect x="552.0" y="1110" width="456.0" height="200" rx="32" fill-opacity=".1"/><text x="592.0" y="1222" font-size="72" font-weight="800" text-anchor="start">20 min</text><text x="592.0" y="1276" font-size="34" fill-opacity=".8" text-anchor="start">longest call</text>
+<rect x="72.0" y="1334" width="456.0" height="200" rx="32" fill-opacity=".1"/><text x="112.0" y="1446" font-size="72" font-weight="800" text-anchor="start">1</text><text x="112.0" y="1500" font-size="34" fill-opacity=".8" text-anchor="start">one-to-one call</text>
+<text font-size="48" font-weight="700"><tspan x="72" y="1630">Most time on calls:</tspan><tspan x="72" y="1692">17 Mar, 20 min.</tspan></text>
+<line x1="72" y1="1790" x2="1008" y2="1790" stroke="#fff" stroke-opacity=".16" stroke-width="2"/>
+<text x="72" y="1850" font-size="30" fill-opacity=".75">made with github.com/manuroe/matrix-year</text>
+</svg>

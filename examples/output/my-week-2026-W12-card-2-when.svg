@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>MATRIX WEEK 2026-W12: 6 days, mostly 20:00.</title>
+<defs>
+<radialGradient id="g2-when-0" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1150"><stop offset="0" stop-color="#0a7d61"/><stop offset="1" stop-color="#0a7d61" stop-opacity="0"/></radialGradient>
+<radialGradient id="g2-when-1" gradientUnits="userSpaceOnUse" cx="1080" cy="1920" r="1150"><stop offset="0" stop-color="#35c7ff"/><stop offset="1" stop-color="#35c7ff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#062a2a"/>
+<rect width="1080" height="1920" fill="url(#g2-when-0)"/>
+<rect width="1080" height="1920" fill="url(#g2-when-1)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX WEEK 2026-W12</text>
+<text font-size="108" font-weight="800" letter-spacing="-3"><tspan x="72" y="290">6 days,</tspan><tspan x="72" y="400">mostly 20:00.</tspan></text>
+<line x1="272.0" y1="600.0" x2="272.0" y2="600.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="292.7" y1="602.7" x2="292.7" y2="602.7" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="312.0" y1="610.7" x2="312.0" y2="610.7" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="328.6" y1="623.4" x2="328.6" y2="623.4" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="341.3" y1="640.0" x2="341.3" y2="640.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="349.3" y1="659.3" x2="349.3" y2="659.3" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="352.0" y1="680.0" x2="352.0" y2="680.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="349.3" y1="700.7" x2="349.3" y2="700.7" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="341.3" y1="720.0" x2="362.1" y2="732.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="328.6" y1="736.6" x2="362.5" y2="770.5" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="312.0" y1="749.3" x2="340.0" y2="797.8" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="292.7" y1="757.3" x2="309.3" y2="819.1" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="272.0" y1="760.0" x2="272.0" y2="800.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="251.3" y1="757.3" x2="251.3" y2="757.3" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="232.0" y1="749.3" x2="232.0" y2="749.3" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="215.4" y1="736.6" x2="215.4" y2="736.6" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="202.7" y1="720.0" x2="202.7" y2="720.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="194.7" y1="700.7" x2="194.7" y2="700.7" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="192.0" y1="680.0" x2="104.0" y2="680.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="194.7" y1="659.3" x2="94.3" y2="632.4" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="202.7" y1="640.0" x2="105.7" y2="584.0" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity="1"/>
+<line x1="215.4" y1="623.4" x2="158.9" y2="566.9" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="232.0" y1="610.7" x2="204.0" y2="562.2" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<line x1="251.3" y1="602.7" x2="251.3" y2="602.7" stroke="#fff" stroke-width="11.8" stroke-linecap="round" stroke-opacity=".45"/>
+<text x="272.0" y="635.0" font-size="26" fill-opacity=".7" text-anchor="middle">0</text>
+<text x="326.0" y="689.0" font-size="26" fill-opacity=".7" text-anchor="middle">6</text>
+<text x="272.0" y="743.0" font-size="26" fill-opacity=".7" text-anchor="middle">12</text>
+<text x="218.0" y="689.0" font-size="26" fill-opacity=".7" text-anchor="middle">18</text>
+<rect x="540.2" y="653.6" width="47.8" height="156.4" rx="10.0" fill-opacity=".4"/><text x="564.1" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Mon</text>
+<rect x="608.5" y="610.9" width="47.8" height="199.1" rx="10.0" fill-opacity=".4"/><text x="632.4" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Tue</text>
+<rect x="676.8" y="582.4" width="47.8" height="227.6" rx="10.0" fill-opacity=".4"/><text x="700.7" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Wed</text>
+<rect x="745.1" y="554.0" width="47.8" height="256.0" rx="10.0" fill-opacity="1"/><text x="769.0" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Thu</text>
+<rect x="813.4" y="596.7" width="47.8" height="213.3" rx="10.0" fill-opacity=".4"/><text x="837.3" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Fri</text>
+<rect x="881.7" y="653.6" width="47.8" height="156.4" rx="10.0" fill-opacity=".4"/><text x="905.6" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Sat</text>
+<rect x="950.0" y="738.9" width="47.8" height="71.1" rx="10.0" fill-opacity=".4"/><text x="973.9" y="850" font-size="28" fill-opacity=".8" text-anchor="middle">Sun</text>
+<text x="72" y="1000" font-size="36" fill-opacity=".9">Longest streak 6 days, longest break 1 day.</text>
+<text x="72" y="1054" font-size="36" fill-opacity=".9">Busiest day: 20 Mar, 36 messages.</text>
+<line x1="72" y1="1790" x2="1008" y2="1790" stroke="#fff" stroke-opacity=".16" stroke-width="2"/>
+<text x="72" y="1850" font-size="30" fill-opacity=".75">made with github.com/manuroe/matrix-year</text>
+</svg>
