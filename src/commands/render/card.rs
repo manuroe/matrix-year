@@ -1054,6 +1054,7 @@ fn calls_card(stats: &Stats) -> Option<Card> {
         }
     }
     grid(&mut body, 1110.0, 2, 200.0, &tiles, false);
+    let mut facts = tile_facts(&tiles);
     if let Some((when, minutes)) = busiest_calls(stats, calls) {
         body.push_str(&format!(
             "<text font-size=\"48\" font-weight=\"700\"><tspan x=\"72\" y=\"1630\">Most time on calls:</tspan>\
@@ -1061,6 +1062,7 @@ fn calls_card(stats: &Stats) -> Option<Card> {
             esc(&when),
             duration(minutes)
         ));
+        facts.push(format!("Most time on calls: {when}, {}", duration(minutes)));
     }
     let heading = if calls.minutes > 0 {
         vec![
@@ -1077,7 +1079,7 @@ fn calls_card(stats: &Stats) -> Option<Card> {
         &heading.join(" "),
         &heading,
         &body,
-        &tile_facts(&tiles),
+        &facts,
     ))
 }
 
@@ -1144,9 +1146,10 @@ fn spaces_card(stats: &Stats) -> Option<Card> {
     .collect();
 
     let mut body = String::new();
-    spaces_map(&mut body, spaces, loose);
+    let scale = spaces_map(&mut body, spaces, loose);
     grid(&mut body, 1110.0, 2, 200.0, &tiles, false);
     let mut facts = tile_facts(&tiles);
+    facts.extend(scale);
     let sent = stats.summary.messages_sent;
     if let Some(n) = positive(spaces.messages_in_space).filter(|_| sent > 0) {
         let share = percent(f64::from(n) / f64::from(sent));
@@ -1388,7 +1391,8 @@ fn draw_block(
 /// Spaces as a treemap of boxes from `spaces.tree`, rooms as squares, rooms on their own in a dim
 /// patch beside them, in x 72-1008, y 470-1050. Few rooms get a smaller map centred on (540, 760).
 /// Boxes get the area their squares and padding need at the biggest square size that fits.
-fn spaces_map(out: &mut String, spaces: &Spaces, loose: i32) {
+/// Returns the scale note when one square stands for several rooms.
+fn spaces_map(out: &mut String, spaces: &Spaces, loose: i32) -> Option<String> {
     let drawn = spaces
         .tree
         .iter()
@@ -1438,12 +1442,14 @@ fn spaces_map(out: &mut String, spaces: &Spaces, loose: i32) {
         squares(out, patch, 2.0 * smallest);
     }
     out.push_str("</g>\n");
-    if per > 1 {
-        out.push_str(&format!(
-            "<text x=\"1008\" y=\"1080\" font-size=\"26\" fill-opacity=\".6\" text-anchor=\"end\">each square ≈ {} rooms</text>\n",
-            format_number(per as i32)
-        ));
+    if per == 1 {
+        return None;
     }
+    let note = format!("each square ≈ {} rooms", format_number(per as i32));
+    out.push_str(&format!(
+        "<text x=\"1008\" y=\"1080\" font-size=\"26\" fill-opacity=\".6\" text-anchor=\"end\">{note}</text>\n"
+    ));
+    Some(note)
 }
 
 /// Card 8: the servers of the people in your rooms.
@@ -2164,6 +2170,7 @@ mod tests {
         }
         assert!(calls.contains(">Most time on calls:</tspan>"));
         assert!(calls.contains(">October, 1 h.</tspan>"));
+        assert!(alt.contains("Most time on calls: October, 1 h"), "{alt}");
         // 2026 has 53 ISO weeks: 3 background rects, 53 bars, 4 tiles.
         assert_eq!(calls.matches("<rect").count(), 3 + 53 + 4);
         for label in ["Jan", "Apr", "Jul", "Oct"] {
@@ -2420,6 +2427,8 @@ mod tests {
         let tiles = room_tiles(svg);
         assert!((150..=240).contains(&tiles), "{tiles}");
         assert!(svg.contains(">each square ≈ 11 rooms</text>"));
+        let alt = &deck.iter().find(|c| c.slug == "7-spaces").unwrap().alt;
+        assert!(alt.contains("each square ≈ 11 rooms"), "{alt}");
         // Nested boxes still leave squares big enough to see.
         assert!(assert_one_scale(svg) >= 10.0);
         assert!(!svg.contains("NaN"));
