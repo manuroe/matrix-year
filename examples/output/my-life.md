@@ -115,6 +115,31 @@ Your most threaded rooms:
 | 3 | [Friends](https://matrix.to/#/!abc123:example.org) | 240 |
 | 4 | [Family](https://matrix.to/#/!ghi789:example.org) | 120 |
 
+### 📞 Calls
+- 📞 **Calls:** 41 calls · 18 h 20 min
+- 🏁 **Longest call:** 1 h 30 min
+
+### 🗂️ Spaces
+- 🗂️ **Spaces:** 7 · 2 levels deep
+- 🏠 **Rooms in a space:** 12 of 42 (29%)
+- 🧍 **On their own:** 30
+- 🔀 **In several spaces:** 1
+- 💬 **Messages in a space:** 41%
+- **Open Source Club:** 5 rooms · 6,100 messages
+  - **↳ Dev:** 2 rooms · 2,400 messages
+- **Family:** 2 rooms · 3,280 messages
+- **FOSDEM:** 3 rooms · 540 messages
+  - **↳ Stands:** 1 room · 200 messages
+- **Book club:** 1 room · 120 messages
+- **Chess:** 1 room · 40 messages
+
+### 🌐 Federation
+- **People in your rooms:** 2,860 people on 142 servers
+- **Outside your server:** 61%
+- **Your messages reached:** 2,410 people on 118 servers
+- **People who wrote:** 640
+- **Top servers:** matrix.org (1,190), example.org (1,105), mozilla.org (118), kde.org (87), fosdem.org (63), tchncs.de (52), envs.net (36), nixos.dev (29), gnome.org (22), beeper.com (17)
+
 ### 🎪 Fun Facts
 - 🔥 **Longest streak:** 48 days
 - 🏝️ **Longest break:** 23 days

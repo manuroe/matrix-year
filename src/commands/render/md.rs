@@ -27,6 +27,7 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
         &mut output,
         &stats.summary,
         stats.coverage.days_active,
+        stats.coverage.undecrypted_events,
         &stats.scope,
         full,
     );
@@ -48,7 +49,7 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
     }
 
     // 5. Reactions
-    if let Some(ref reactions) = stats.reactions {
+    if let Some(reactions) = stats.reactions.as_ref().filter(|r| has_received(r, full)) {
         render_reactions(&mut output, reactions, full);
     }
 
@@ -62,7 +63,22 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
         render_threads(&mut output, threads);
     }
 
-    // 8. Fun
+    // 8. Calls
+    if let Some(ref calls) = stats.calls {
+        render_calls(&mut output, calls);
+    }
+
+    // 8b. Spaces
+    if let Some(ref spaces) = stats.spaces {
+        render_spaces(&mut output, spaces, stats.summary.messages_sent);
+    }
+
+    // 9. Federation
+    if let Some(ref federation) = stats.federation {
+        render_federation(&mut output, federation, full);
+    }
+
+    // 10. Fun
     if let Some(ref fun) = stats.fun {
         render_fun(&mut output, fun, &stats.scope.kind);
     }
@@ -127,6 +143,7 @@ fn render_summary(
     output: &mut String,
     summary: &Summary,
     active_days: Option<i32>,
+    utds: Option<i32>,
     scope: &Scope,
     full: bool,
 ) {
@@ -137,6 +154,10 @@ fn render_summary(
     ));
     if let Some(days) = active_days {
         output.push_str(&format!("- 🔥 **Active days:** {}\n", days));
+    }
+
+    if let Some(text) = utds.and_then(utd_text) {
+        output.push_str(&format!("- 🔒 **UTDs:** {text}\n"));
     }
 
     if let Some(dm_rooms) = summary.dm_rooms.filter(|_| full) {
@@ -461,6 +482,17 @@ fn render_rooms(
     }
 }
 
+/// Whether the reactions section has anything to show: `given_top_by_period` alone feeds only the web details.
+pub(super) fn has_received(reactions: &Reactions, full: bool) -> bool {
+    reactions.total.is_some()
+        || reactions.top_emojis.as_ref().is_some_and(|v| !v.is_empty())
+        || (full
+            && reactions
+                .top_messages
+                .as_ref()
+                .is_some_and(|v| !v.is_empty()))
+}
+
 fn render_reactions(output: &mut String, reactions: &Reactions, full: bool) {
     output.push_str("### 😊 Reactions\n");
 
@@ -600,7 +632,7 @@ fn render_threads(output: &mut String, threads: &Threads) {
 /// Fun facts present in `fun`, as (emoji, label, value). Shared with the html renderer.
 pub(super) fn fun_facts(fun: &Fun, scope: &ScopeKind) -> Vec<(&'static str, &'static str, String)> {
     let count = |n: Option<i32>, what: &str| n.map(|n| format!("{} {what}", format_number(n)));
-    let percent = |f: Option<f64>| f.map(|f| format!("{:.0}%", f * 100.0));
+    let percent = |f: Option<f64>| f.map(percent);
     let days = |n: Option<i32>| {
         n.map(|n| format!("{} day{}", format_number(n), if n == 1 { "" } else { "s" }))
     };
@@ -647,6 +679,10 @@ pub(super) fn fun_facts(fun: &Fun, scope: &ScopeKind) -> Vec<(&'static str, &'st
         ("🖼️", "Images", count(fun.images_sent, "sent")),
         ("🎬", "Videos", count(fun.videos_sent, "sent")),
         ("🎙️", "Audio", count(fun.audio_sent, "sent")),
+        ("🎤", "Voice messages", count(fun.voice_sent, "sent")),
+        ("🏷️", "Stickers", count(fun.stickers_sent, "sent")),
+        ("📊", "Polls", count(fun.polls_started, "started")),
+        ("📍", "Locations", count(fun.locations_sent, "sent")),
         ("📎", "Files", count(fun.files_sent, "sent")),
         ("😊", "Reactions given", count(fun.reactions_given, "sent")),
         ("💖", "Favorite reaction", fun.favorite_reaction.clone()),
@@ -655,12 +691,246 @@ pub(super) fn fun_facts(fun: &Fun, scope: &ScopeKind) -> Vec<(&'static str, &'st
             "Rooms you only read",
             fun.lurking_rooms.map(format_number),
         ),
+        (
+            "📪",
+            "Rooms never opened",
+            fun.unopened_rooms.map(format_number),
+        ),
         ("🔐", "Encrypted messages", percent(fun.encrypted_share)),
     ];
     lines
         .into_iter()
         .filter_map(|(emoji, label, value)| value.map(|v| (emoji, label, v)))
         .collect()
+}
+
+/// "17 events could not be decrypted ..."; None when there are none. Shared with the html renderer.
+pub(super) fn utd_text(n: i32) -> Option<String> {
+    (n > 0).then(|| {
+        format!(
+            "{} event{} could not be decrypted (unable-to-decrypt)",
+            format_number(n),
+            if n == 1 { "" } else { "s" }
+        )
+    })
+}
+
+/// "45%" from a 0-1 share.
+pub(super) fn percent(share: f64) -> String {
+    format!("{}%", (share * 100.0).round())
+}
+
+/// "6 h 20 min", "10,000 h", "45 min".
+pub(super) fn duration(minutes: i32) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{} h", format_number(h)),
+        (h, m) => format!("{} h {m} min", format_number(h)),
+    }
+}
+
+/// Average length of the calls that have one (Element Call and legacy; Jitsi has no minutes),
+/// in whole minutes; None when there is no such call or it rounds to 0.
+pub(super) fn average_call_minutes(calls: &Calls) -> Option<i32> {
+    let timed = calls
+        .legacy
+        .as_ref()
+        .map_or(0, |c| c.calls)
+        .saturating_add(calls.element_call.as_ref().map_or(0, |c| c.calls));
+    (timed > 0)
+        .then(|| (f64::from(calls.minutes) / f64::from(timed)).round() as i32)
+        .filter(|n| *n > 0)
+}
+
+/// Call rows as (emoji, label, value): the total, then the per-kind split. Shared with the html renderer.
+pub(super) fn call_facts(calls: &Calls) -> Vec<(&'static str, &'static str, String)> {
+    let plural = |n: i32| if n == 1 { "call" } else { "calls" };
+    let kind = |n: i32, minutes: i32| {
+        let calls = format!("{} {}", format_number(n), plural(n));
+        // Jitsi-only totals have no minutes.
+        if minutes > 0 {
+            format!("{calls} · {}", duration(minutes))
+        } else {
+            calls
+        }
+    };
+    let mut rows = Vec::new();
+    if calls.total > 0 {
+        rows.push(("📞", "Calls", kind(calls.total, calls.minutes)));
+    }
+    if let Some(ec) = calls.element_call.as_ref().filter(|c| c.calls > 0) {
+        let mut value = kind(ec.calls, ec.minutes);
+        let rooms: Vec<_> = [("DM", ec.dm), ("group", ec.group)]
+            .into_iter()
+            .filter_map(|(l, n)| n.filter(|n| *n > 0).map(|n| format!("{n} {l}")))
+            .collect();
+        if !rooms.is_empty() {
+            value.push_str(&format!(" ({})", rooms.join(", ")));
+        }
+        rows.push(("🎥", "Element Call", value));
+    }
+    if let Some(legacy) = calls.legacy.as_ref().filter(|c| c.calls > 0) {
+        rows.push(("☎️", "Legacy calls", kind(legacy.calls, legacy.minutes)));
+    }
+    if let Some(n) = calls.jitsi_started.filter(|n| *n > 0) {
+        rows.push(("🎦", "Jitsi started", format_number(n)));
+    }
+    if let Some(n) = average_call_minutes(calls) {
+        rows.push(("⏱️", "Average call", duration(n)));
+    }
+    if let Some(n) = calls.longest_minutes.filter(|n| *n > 0) {
+        rows.push(("🏁", "Longest call", duration(n)));
+    }
+    rows
+}
+
+/// Space rows as (emoji, label, value); `sent` is the messages sent, for the share in a space.
+/// Shared with the html renderer.
+pub(super) fn space_facts(spaces: &Spaces, sent: i32) -> Vec<(&'static str, &'static str, String)> {
+    let mut rows = vec![(
+        "🗂️",
+        "Spaces",
+        format!(
+            "{} · {} deep",
+            format_number(spaces.total),
+            if spaces.depth == 1 {
+                "1 level".to_string()
+            } else {
+                format!("{} levels", spaces.depth)
+            }
+        ),
+    )];
+    if spaces.rooms > 0 {
+        let share = f64::from(spaces.rooms_in_space) / f64::from(spaces.rooms);
+        rows.push((
+            "🏠",
+            "Rooms in a space",
+            format!(
+                "{} of {} ({})",
+                format_number(spaces.rooms_in_space),
+                format_number(spaces.rooms),
+                percent(share)
+            ),
+        ));
+        rows.push((
+            "🧍",
+            "On their own",
+            format_number(spaces.rooms.saturating_sub(spaces.rooms_in_space).max(0)),
+        ));
+    }
+    if let Some(n) = spaces.rooms_in_several {
+        rows.push(("🔀", "In several spaces", format_number(n)));
+    }
+    if let Some(n) = spaces.messages_in_space.filter(|_| sent > 0) {
+        rows.push((
+            "💬",
+            "Messages in a space",
+            percent(f64::from(n) / f64::from(sent)),
+        ));
+    }
+    if let Some(n) = spaces.joined {
+        rows.push(("🚪", "Joined this period", format_number(n)));
+    }
+    rows
+}
+
+/// Top spaces as (indent, name, "5 rooms · 1,204 messages"); sub-spaces follow their parent
+/// with indent true. Shared with the html renderer.
+pub(super) fn space_top(spaces: &Spaces) -> Vec<(bool, String, String)> {
+    let line = |s: &SpaceEntry| {
+        format!(
+            "{} · {}",
+            plural_count(s.rooms, "room"),
+            plural_count(s.messages, "message")
+        )
+    };
+    spaces
+        .top
+        .iter()
+        .flat_map(|s| {
+            std::iter::once((false, s.name.clone(), line(s))).chain(
+                s.subs
+                    .iter()
+                    .map(|c| (true, format!("↳ {}", c.name), line(c))),
+            )
+        })
+        .collect()
+}
+
+fn plural_count(n: i32, what: &str) -> String {
+    format!(
+        "{} {what}{}",
+        format_number(n),
+        if n == 1 { "" } else { "s" }
+    )
+}
+
+fn render_spaces(output: &mut String, spaces: &Spaces, sent: i32) {
+    if spaces.total <= 0 {
+        return;
+    }
+    output.push_str("### 🗂️ Spaces\n");
+    for (emoji, label, value) in space_facts(spaces, sent) {
+        output.push_str(&format!("- {emoji} **{label}:** {value}\n"));
+    }
+    for (sub, name, value) in space_top(spaces) {
+        let indent = if sub { "  " } else { "" };
+        output.push_str(&format!("{indent}- **{name}:** {value}\n"));
+    }
+    output.push('\n');
+}
+
+fn render_calls(output: &mut String, calls: &Calls) {
+    let rows = call_facts(calls);
+    if rows.is_empty() {
+        return;
+    }
+    output.push_str("### 📞 Calls\n");
+    for (emoji, label, value) in rows {
+        output.push_str(&format!("- {emoji} **{label}:** {value}\n"));
+    }
+    output.push('\n');
+}
+
+/// (label, value) rows of the Federation section; top servers only in `full` mode.
+pub(super) fn federation_facts(fed: &Federation, full: bool) -> Vec<(&'static str, String)> {
+    let mut rows = vec![(
+        "People in your rooms",
+        format!("{} on {}", people(fed.people.end), servers(fed.servers.end)),
+    )];
+    if fed.people.end > 0 {
+        let outside = f64::from(fed.people.end.saturating_sub(fed.own_server_people));
+        rows.push((
+            "Outside your server",
+            percent(outside / f64::from(fed.people.end)),
+        ));
+    }
+    if let Some(ref reach) = fed.reach {
+        rows.push((
+            "Your messages reached",
+            format!("{} on {}", people(reach.people), servers(reach.servers)),
+        ));
+    }
+    if let Some(n) = fed.people_wrote {
+        rows.push(("People who wrote", format_number(n)));
+    }
+    if full && !fed.top_servers.is_empty() {
+        let top: Vec<String> = fed
+            .top_servers
+            .iter()
+            .map(|s| format!("{} ({})", s.server, format_number(s.people)))
+            .collect();
+        rows.push(("Top servers", top.join(", ")));
+    }
+    rows
+}
+
+fn render_federation(output: &mut String, fed: &Federation, full: bool) {
+    output.push_str("### 🌐 Federation\n");
+    for (label, value) in federation_facts(fed, full) {
+        output.push_str(&format!("- **{label}:** {value}\n"));
+    }
+    output.push('\n');
 }
 
 fn render_fun(output: &mut String, fun: &Fun, scope: &ScopeKind) {
@@ -727,9 +997,57 @@ pub(super) fn format_number(n: i32) -> String {
     formatted
 }
 
+/// "58 servers", "1 server".
+pub(super) fn servers(n: i32) -> String {
+    format!(
+        "{} server{}",
+        format_number(n),
+        if n == 1 { "" } else { "s" }
+    )
+}
+
+/// "1,240 people", "1 person".
+pub(super) fn people(n: i32) -> String {
+    format!(
+        "{} {}",
+        format_number(n),
+        if n == 1 { "person" } else { "people" }
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_reactions_section_when_only_given() {
+        let stats: Stats = serde_json::from_value(serde_json::json!({
+            "schema_version": 4,
+            "scope": { "type": "year", "key": "2026" },
+            "generated_at": "2026-12-20",
+            "account": { "user_id": "@a:example.org", "rooms_total": 1 },
+            "coverage": { "from": "2026-01-01", "to": "2026-12-31" },
+            "summary": { "messages_sent": 3, "active_rooms": 1 },
+            "reactions": { "given_top_by_period": { "👍": { "2026-01": 2 } } }
+        }))
+        .unwrap();
+        assert!(!render(&stats, true).unwrap().contains("Reactions"));
+    }
+
+    #[test]
+    fn outside_share_rounds_like_the_card() {
+        // 23 / 40 is 57.49999… in f64: the card shows 57%.
+        let fed = Federation {
+            people: StartEnd {
+                start: None,
+                end: 40,
+            },
+            own_server_people: 17,
+            ..Default::default()
+        };
+        let facts = federation_facts(&fed, false);
+        assert!(facts.contains(&("Outside your server", "57%".to_string())));
+    }
 
     #[test]
     fn render_fun_skips_missing_fields() {
@@ -777,6 +1095,53 @@ mod tests {
     }
 
     #[test]
+    fn md_shows_calls_types_and_utds() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/stats/example-stats.json");
+        let stats = Stats::load_from_file(&path).unwrap();
+        let md = render(&stats, false).unwrap();
+        for text in [
+            "Calls",
+            "Element Call",
+            "Voice messages",
+            "Stickers",
+            "Polls",
+            "Locations",
+            "Rooms never opened",
+            "UTDs",
+        ] {
+            assert!(md.contains(text), "md lacks {text}");
+        }
+        assert!(md.contains("**Calls:** 14 calls · 6 h 20 min"));
+        assert!(md.contains("(5 DM, 4 group)"));
+        assert!(md.contains("**Average call:** 29 min"));
+        assert!(md.contains("**Longest call:** 45 min"));
+        assert_eq!(utd_text(0), None);
+    }
+
+    #[test]
+    fn md_shows_spaces() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/stats/example-stats.json");
+        let stats = Stats::load_from_file(&path).unwrap();
+        for full in [false, true] {
+            let md = render(&stats, full).unwrap();
+            for text in [
+                "### 🗂️ Spaces\n",
+                "**Spaces:** 7 · 3 levels deep",
+                "**Rooms in a space:** 9 of 27 (33%)",
+                "**On their own:** 18",
+                "**In several spaces:** 1",
+                "**Messages in a space:** 41%",
+                "**Joined this period:** 2",
+                "- **Open Source Club:** 5 rooms · 1,204 messages\n  - **↳ Dev:** 3 rooms · 980 messages",
+            ] {
+                assert!(md.contains(text), "md lacks {text}");
+            }
+        }
+    }
+
+    #[test]
     fn extended_stats_only_in_full_mode() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("examples/stats/example-stats.json");
@@ -789,6 +1154,7 @@ mod tests {
             "Messages by room type",
             "Most reacted messages",
             "Rooms You Created",
+            "Top servers",
         ];
         for text in extended {
             assert!(!minimal.contains(text), "minimal has {text}");
@@ -800,6 +1166,7 @@ mod tests {
             "Top reactions",
             "By hour",
             "Fun Facts",
+            "Federation",
         ] {
             assert!(minimal.contains(core), "minimal lacks {core}");
         }

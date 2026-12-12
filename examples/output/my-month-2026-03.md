@@ -99,6 +99,28 @@ Your most threaded rooms:
 | 2 | [Friends](https://matrix.to/#/!abc123:example.org) | 12 |
 | 3 | [Family](https://matrix.to/#/!ghi789:example.org) | 4 |
 
+### 📞 Calls
+- 📞 **Calls:** 2 calls · 45 min
+- 🎥 **Element Call:** 2 calls · 45 min (1 DM, 1 group)
+- ⏱️ **Average call:** 23 min
+- 🏁 **Longest call:** 25 min
+
+### 🗂️ Spaces
+- 🗂️ **Spaces:** 2 · 1 level deep
+- 🏠 **Rooms in a space:** 4 of 27 (15%)
+- 🧍 **On their own:** 23
+- 💬 **Messages in a space:** 26%
+- 🚪 **Joined this period:** 1
+- **Open Source Club:** 3 rooms · 120 messages
+- **Family:** 1 room · 40 messages
+
+### 🌐 Federation
+- **People in your rooms:** 1,170 people on 48 servers
+- **Outside your server:** 56%
+- **Your messages reached:** 610 people on 34 servers
+- **People who wrote:** 41
+- **Top servers:** matrix.org (560), example.org (512), mozilla.org (58)
+
 ### 🎪 Fun Facts
 - 🔥 **Longest streak:** 6 days
 - 🏝️ **Longest break:** 3 days

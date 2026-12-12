@@ -39,6 +39,9 @@ ul.hbars{list-style:none;margin:0;padding:0}
 .peaks span{font-size:.8rem;color:var(--muted)}
 .heat{display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
 .heat i{aspect-ratio:1/1.6;border-radius:2px;background:var(--accent)}
+.cal{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:2px}
+.cal i{aspect-ratio:1;border-radius:2px;background:var(--line);opacity:.5}
+.cal i.on{background:var(--accent)}
 .heatlab{display:grid;grid-template-columns:repeat(4,1fr);font-size:.72rem;color:var(--muted);margin-top:4px}
 .emoji-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;text-align:center}
 .emoji-row div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 4px}
@@ -141,6 +144,37 @@ ul.legend{list-style:none;padding:0;margin:8px 0 0;display:flex;flex-wrap:wrap;g
 <li><span class="name"><a href="https://matrix.to/#/!abc123:example.org">Friends</a></span><span class="bar" style="width:100.0%"></span><span class="val">3</span></li>
 <li><span class="name"><a href="https://matrix.to/#/!ghi789:example.org">Family</a></span><span class="bar" style="width:33.3%"></span><span class="val">1</span></li>
 </ul>
+</section>
+<section>
+<h2>Calls</h2>
+<dl class="facts">
+<div><dt>Calls</dt><dd>1 call · 20 min</dd></div>
+<div><dt>Element Call</dt><dd>1 call · 20 min (1 DM)</dd></div>
+<div><dt>Average call</dt><dd>20 min</dd></div>
+<div><dt>Longest call</dt><dd>20 min</dd></div>
+</dl>
+</section>
+<section>
+<h2>Spaces</h2>
+<dl class="facts">
+<div><dt>Spaces</dt><dd>2 · 2 levels deep</dd></div>
+<div><dt>Rooms in a space</dt><dd>3 of 27 (11%)</dd></div>
+<div><dt>On their own</dt><dd>24</dd></div>
+<div><dt>Messages in a space</dt><dd>14%</dd></div>
+<div><dt>Joined this period</dt><dd>0</dd></div>
+<div><dt>Open Source Club</dt><dd>3 rooms · 8 messages</dd></div>
+<div><dt>↳ Dev</dt><dd>1 room · 3 messages</dd></div>
+</dl>
+</section>
+<section>
+<h2>Federation</h2>
+<dl class="facts">
+<div><dt>People in your rooms</dt><dd>1,161 people on 47 servers</dd></div>
+<div><dt>Outside your server</dt><dd>56%</dd></div>
+<div><dt>Your messages reached</dt><dd>84 people on 10 servers</dd></div>
+<div><dt>People who wrote</dt><dd>6</dd></div>
+<div><dt>Top servers</dt><dd>matrix.org (556), example.org (510), mozilla.org (58)</dd></div>
+</dl>
 </section>
 <section>
 <h2>Fun Facts</h2>
