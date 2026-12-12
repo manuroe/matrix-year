@@ -919,7 +919,7 @@ mod tests {
         let html = render(&stats, false).unwrap();
         assert_eq!(html.matches("<i class=\"on\"").count(), by_date.len());
         assert_eq!(html.matches("<div class=\"cal\"").count(), 1);
-        for text in ["Calls", "Voice messages", "UTDs"] {
+        for text in ["Calls", "Text messages", "Voice messages", "UTDs"] {
             assert!(html.contains(text), "html lacks {text}");
         }
     }

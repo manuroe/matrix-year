@@ -676,6 +676,7 @@ pub(super) fn fun_facts(fun: &Fun, scope: &ScopeKind) -> Vec<(&'static str, &'st
         ),
         ("↩️", "Replies", count(fun.replies_sent, "sent")),
         ("✏️", "Edits", count(fun.edits, "made")),
+        ("💬", "Text messages", count(fun.text_sent, "sent")),
         ("🖼️", "Images", count(fun.images_sent, "sent")),
         ("🎬", "Videos", count(fun.videos_sent, "sent")),
         ("🎙️", "Audio", count(fun.audio_sent, "sent")),
@@ -1103,6 +1104,7 @@ mod tests {
         for text in [
             "Calls",
             "Element Call",
+            "Text messages",
             "Voice messages",
             "Stickers",
             "Polls",

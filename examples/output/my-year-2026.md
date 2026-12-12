@@ -150,6 +150,7 @@ Your most threaded rooms:
 - 📏 **Average message:** 58 characters
 - ↩️ **Replies:** 812 sent
 - ✏️ **Edits:** 386 made
+- 💬 **Text messages:** 4,714 sent
 - 🖼️ **Images:** 64 sent
 - 🎬 **Videos:** 5 sent
 - 🎙️ **Audio:** 12 sent
