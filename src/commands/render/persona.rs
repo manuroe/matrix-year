@@ -19,6 +19,9 @@ pub(super) const EDIT_SHARE: f64 = 0.10;
 /// "The {time} {role}" plus the facts that decided it, for the "Who" card.
 pub struct Persona {
     pub name: String,
+    /// The rules that matched, e.g. `Evening` and `Replier`.
+    pub time: &'static str,
+    pub role: &'static str,
     /// At most 4 sentences, each a fact from the stats.
     pub reasons: Vec<String>,
 }
@@ -137,6 +140,8 @@ pub fn persona(stats: &Stats) -> Option<Persona> {
 
     Some(Persona {
         name: format!("The {time} {role}"),
+        time,
+        role,
         reasons,
     })
 }
