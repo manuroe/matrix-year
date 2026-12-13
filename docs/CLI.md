@@ -156,8 +156,10 @@ my crawl <window> [--user-id <@alice:example.org>]
 
 **Behavior:**
 - **Stage 1:** Discovers rooms via sliding sync (growing mode, batch size 50, 1 event per room to capture latest).
+- **Stage 1b:** Reads the member list of every joined room that has none saved ("Reading room members", a bar on a terminal): one read-only `GET /joined_members` per room, 8 at a time. On a first crawl that is every room. Lists are kept encrypted in the SDK state store (`my reset` clears them).
 - **Stage 2:** Paginates backward through historical events for rooms that need data within the window (batches of 100, parallel with 8 concurrent rooms). A room with no new event since the last crawl of the same window is not read again: its counts come from the room cache, kept encrypted in the SDK state store (`my reset` clears it).
-- **Stage 3:** Builds account-level statistics from crawled events and saves to `.my/accounts/<account>/stats-<window>.json`.
+- **Stage 3:** Reads the joined spaces ("Reading spaces…") with the same pagination and room cache as rooms, to find when the account joined each one in the window. Spaces never count as rooms. Then updates the member lists of the joined rooms ("Reading room members" again) from the membership events pagination read. A list is read again only when the room changed and this crawl's events do not reach back to the last list.
+- **Stage 4:** Builds account-level statistics from crawled events and saves to `.my/accounts/<account>/stats-<window>.json`.
 - Shows live progress: an overall bar, then one spinner per room being crawled with its event count and how far back it has fetched, then a summary line. Rooms taken from the room cache count as done.
 - Progress goes to stderr; the stats and report paths go to stdout.
 - Stores all events in the SDK's encrypted SQLite database automatically.
@@ -242,9 +244,10 @@ my render --stats <path> [--formats <list>] [--output <dir>] [--full]
 - `--full` — Also render extended stats (see [Render modes](#render-modes)). Off by default.
 
 **Behavior:**
-- Loads stats from the provided file path.
+- Loads stats from the provided file path. A stats file of another schema version is rejected: `This stats file is schema v3; this version of my reads v4. Scan the period again.` (crawl the window again to get a current one).
 - Generates reports in requested formats: `md` (Markdown) and `html` (one self-contained page laid out like an annual report: inline CSS and SVG charts, no script, no external fonts or images; follows the system light/dark setting and prints cleanly).
 - `card` writes a shareable summary card: one self-contained 1080×1920 SVG with counts only (no room names, DM partners, user ID or display name), safe to post publicly. It is the same with or without `--full`.
+- Reports show calls, message types (images, videos, voice messages, files, stickers, polls, locations), UTDs (in-window events, from anyone, this device could not decrypt) and, for current windows, rooms never opened, with or without `--full`. The HTML report adds a year calendar for year windows.
 - Filenames are auto-generated based on scope from the stats file, with the format as extension (`.md`, `.html`, `.svg` for `card`):
   - Year: `my-year-2026.md`
   - Month: `my-month-2026-03.md`
@@ -285,6 +288,7 @@ Reports are minimal by default: they show the core stats. `--full` adds the exte
 - Messages by room type
 - Most reacted messages
 - Rooms you created
+- Top servers of the people in your rooms (Federation)
 
 The stats file always holds everything; the mode only changes what the report shows.
 

@@ -31,13 +31,11 @@ use super::db;
 /// * `db` - Crawl metadata database
 /// * `room_id` - Matrix room ID
 /// * `window_start_ts` - Window start (None = beginning of time)
-/// * `window_end_ts` - Window end timestamp
 /// * `latest_event` - Latest event info from room list sync (event_id, timestamp)
 pub fn should_crawl_room(
     db: &db::CrawlDb,
     room_id: &str,
     window_start_ts: Option<i64>,
-    window_end_ts: i64,
     latest_event: Option<&(String, i64)>,
 ) -> Result<bool> {
     let metadata = db.get_room_metadata(room_id)?;
@@ -75,12 +73,9 @@ pub fn should_crawl_room(
         }
     }
 
-    // If oldest known event is after window end, skip (no overlap)
-    if let Some(oldest_ts) = meta.oldest_event_ts {
-        if oldest_ts > window_end_ts {
-            return Ok(false);
-        }
-    }
+    // A room whose known history starts after the window end is still crawled,
+    // like on the web: pagination reaches its creation or the account's join,
+    // which keeps it out of the window's people and servers.
 
     // Room overlaps with window: its stats are needed (from the room cache if unchanged)
     Ok(true)
@@ -96,21 +91,18 @@ pub fn should_crawl_room(
 /// * `joined_rooms` - All rooms the user is currently joined to
 /// * `db` - Crawl metadata database
 /// * `window_start_ts` - Window start (None = beginning of time)
-/// * `window_end_ts` - Window end timestamp
 /// * `latest_events` - Latest event info for each room from room list sync
 pub fn select_rooms_to_crawl(
     joined_rooms: &[matrix_sdk::Room],
     db: &db::CrawlDb,
     window_start_ts: Option<i64>,
-    window_end_ts: Option<i64>,
     latest_events: &HashMap<String, (String, i64)>,
 ) -> Vec<matrix_sdk::Room> {
     let ids: Vec<String> = joined_rooms
         .iter()
         .map(|r| r.room_id().to_string())
         .collect();
-    let selected_ids =
-        select_room_ids_to_crawl(&ids, db, window_start_ts, window_end_ts, latest_events);
+    let selected_ids = select_room_ids_to_crawl(&ids, db, window_start_ts, latest_events);
     let selected_set: HashSet<String> = selected_ids.into_iter().collect();
 
     joined_rooms
@@ -158,7 +150,6 @@ fn select_room_ids_to_crawl(
     joined_room_ids: &[String],
     db: &db::CrawlDb,
     window_start_ts: Option<i64>,
-    window_end_ts: Option<i64>,
     latest_events: &HashMap<String, (String, i64)>,
 ) -> Vec<String> {
     let mut selected = Vec::new();
@@ -167,7 +158,6 @@ fn select_room_ids_to_crawl(
             db,
             room_id_str,
             window_start_ts,
-            window_end_ts.expect("window_end_ts required"),
             latest_events.get(room_id_str),
         ) {
             Ok(value) => value,
@@ -236,7 +226,7 @@ mod tests {
     #[test]
     fn needs_crawl_when_no_metadata() -> anyhow::Result<()> {
         let (db, _dir) = setup_db()?;
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, None)?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), None)?;
         assert!(needs, "rooms without metadata must be crawled");
         Ok(())
     }
@@ -253,7 +243,7 @@ mod tests {
             false,
         )?;
 
-        let needs = should_crawl_room(&db, "!room", Some(2_000), 3_000, None)?;
+        let needs = should_crawl_room(&db, "!room", Some(2_000), None)?;
         assert!(!needs, "no overlap: newest before window start should skip");
         Ok(())
     }
@@ -270,7 +260,7 @@ mod tests {
             true,
         )?;
 
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, None)?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), None)?;
         assert!(needs, "overlap: always reprocess for stats even if covered");
         Ok(())
     }
@@ -288,7 +278,7 @@ mod tests {
         )?;
 
         let latest = ("evt1".to_owned(), 1_500);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
         assert!(needs, "overlap: reprocess stats even if newest matches");
         Ok(())
     }
@@ -297,7 +287,7 @@ mod tests {
     fn skips_virgin_room_outside_window() -> anyhow::Result<()> {
         let (db, _dir) = setup_db()?;
         let latest = ("evt1".to_owned(), 500);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
         assert!(
             !needs,
             "virgin room with events before window should be skipped"
@@ -309,7 +299,7 @@ mod tests {
     fn crawls_virgin_room_with_events_in_window() -> anyhow::Result<()> {
         let (db, _dir) = setup_db()?;
         let latest = ("evt1".to_owned(), 1_500);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
         assert!(needs, "virgin room with events in window should be crawled");
         Ok(())
     }
@@ -327,7 +317,7 @@ mod tests {
         )?;
 
         let latest_from_server = ("evt_match".to_owned(), 2_000);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 3_000, Some(&latest_from_server))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest_from_server))?;
         assert!(
             needs,
             "should still crawl to cover older messages even if newest matches"
@@ -348,7 +338,7 @@ mod tests {
         )?;
 
         let latest = ("newest_evt".to_owned(), 3_000);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
         assert!(
             needs,
             "overlap: reprocess stats even if fully crawled and covered"
@@ -360,7 +350,7 @@ mod tests {
     fn skips_virgin_room_when_latest_before_window_start() -> anyhow::Result<()> {
         let (db, _dir) = setup_db()?;
         let latest = ("old_evt".to_owned(), 500);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
         assert!(!needs, "virgin room with events before window should skip");
         Ok(())
     }
@@ -378,7 +368,7 @@ mod tests {
         )?;
 
         let latest = ("newest".to_owned(), 2_000);
-        let needs = should_crawl_room(&db, "!room", None, 3_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", None, Some(&latest))?;
         assert!(needs, "window_start=None should crawl if not fully_crawled");
         Ok(())
     }
@@ -396,7 +386,7 @@ mod tests {
         )?;
 
         let latest = ("newest".to_owned(), 2_000);
-        let needs = should_crawl_room(&db, "!room", None, 3_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", None, Some(&latest))?;
         assert!(
             needs,
             "window_start=None: reprocess stats even if fully_crawled"
@@ -417,7 +407,7 @@ mod tests {
         )?;
 
         let latest = ("newer_event".to_owned(), 1_750);
-        let needs = should_crawl_room(&db, "!room", Some(1_000), 2_000, Some(&latest))?;
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
         assert!(needs, "should crawl when newest_ts < window_end");
         Ok(())
     }
@@ -438,14 +428,29 @@ mod tests {
         let window_2025_end = 1_767_225_599_999i64;
         let latest_2025 = ("evt_2025_dec".to_owned(), window_2025_end);
 
-        let needs = should_crawl_room(
-            &db,
-            "!room",
-            Some(window_2025_start),
-            window_2025_end,
-            Some(&latest_2025),
-        )?;
+        let needs = should_crawl_room(&db, "!room", Some(window_2025_start), Some(&latest_2025))?;
         assert!(needs, "should crawl 2025 window even after crawling 2024");
+        Ok(())
+    }
+
+    #[test]
+    fn crawls_room_whose_history_starts_after_window_end() -> anyhow::Result<()> {
+        let (db, _dir) = setup_db()?;
+        db.update_room_metadata(
+            "!room",
+            Some("joined".to_owned()),
+            Some(5_000),
+            Some("newest".to_owned()),
+            Some(6_000),
+            true,
+        )?;
+
+        let latest = ("newest".to_owned(), 6_000);
+        let needs = should_crawl_room(&db, "!room", Some(1_000), Some(&latest))?;
+        assert!(
+            needs,
+            "crawled once so the account's join after the window is seen"
+        );
         Ok(())
     }
 
@@ -473,13 +478,12 @@ mod tests {
 
         let ids = vec!["!A".to_string(), "!B".to_string()];
         let window_start = Some(1_000);
-        let window_end = Some(2_000);
         let latest: HashMap<String, (String, i64)> = HashMap::from([
             ("!A".to_string(), ("newest".to_string(), 3_000)),
             ("!B".to_string(), ("something".to_string(), 1_750)),
         ]);
 
-        let selected = select_room_ids_to_crawl(&ids, &db, window_start, window_end, &latest);
+        let selected = select_room_ids_to_crawl(&ids, &db, window_start, &latest);
         assert_eq!(selected, vec!["!A".to_string(), "!B".to_string()]);
         Ok(())
     }

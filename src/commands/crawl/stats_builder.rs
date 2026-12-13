@@ -5,6 +5,9 @@
 use anyhow::Result;
 use std::collections::HashMap;
 
+use super::calls::CallCounters;
+use super::federation;
+use super::members::Network;
 use super::types::{DetailedPaginationStats, FunCounters};
 use super::RoomType;
 use crate::stats::*;
@@ -16,6 +19,10 @@ pub struct RoomStatsInput {
     pub room_name: Option<String>,
     pub room_type: RoomType,
     pub stats: DetailedPaginationStats,
+    /// Whether the account opened the room since the window's first message
+    /// from others (see `crawl::opened_since`). `None`: not computed, the
+    /// window does not include today. Never stored in the room cache.
+    pub opened: Option<bool>,
 }
 
 // ============================================================================
@@ -249,6 +256,7 @@ impl CoverageBounds {
 /// * `account_avatar_url` - User's avatar MXC URL (if available)
 /// * `window_scope` - Time window being analyzed
 /// * `total_rooms` - Total number of joined rooms for the account
+/// * `network` - Members, versions and spaces of the joined rooms
 pub fn build_stats(
     room_inputs: Vec<RoomStatsInput>,
     account_id: &str,
@@ -256,6 +264,7 @@ pub fn build_stats(
     account_avatar_url: Option<String>,
     window_scope: &WindowScope,
     total_rooms: usize,
+    network: &Network,
 ) -> Result<Stats> {
     // Initialize aggregation structures
     let mut temporal = TemporalAggregates::new();
@@ -266,6 +275,11 @@ pub fn build_stats(
     let mut fun_counters = FunCounters::default();
     let mut threads = ThreadAggregates::default();
     let mut lurking_rooms = 0;
+    let mut unopened_rooms = 0;
+    let mut undecrypted = 0;
+    let mut calls = CallCounters::default();
+    let mut dm_element_calls = 0;
+    let mut room_type_by_period: HashMap<String, MessagesByRoomType> = HashMap::new();
 
     // Track room-level metrics for ranking
     let mut room_message_counts: Vec<(String, Option<String>, RoomType, i32)> = Vec::new();
@@ -278,11 +292,20 @@ pub fn build_stats(
 
         // Reactions and edits count even in rooms without messages from the user
         fun_counters.add(&room_stats.fun);
+        undecrypted += room_stats.undecrypted as i32;
+        calls.add(&room_stats.calls);
+        if room_input.room_type == RoomType::Dm {
+            dm_element_calls += room_stats.calls.element_calls;
+        }
 
         // Skip rooms where user sent no messages (for active rooms count)
         if user_messages == 0 {
             if room_stats.other_messages > 0 {
-                lurking_rooms += 1;
+                // Opened unknown (past window) counts as lurking.
+                match room_input.opened {
+                    Some(false) => unopened_rooms += 1,
+                    _ => lurking_rooms += 1,
+                }
             }
             continue;
         }
@@ -297,6 +320,7 @@ pub fn build_stats(
 
         // Track room type distribution
         room_types.record(room_input.room_type, user_messages);
+        add_room_type_by_period(&mut room_type_by_period, room_input, window_scope);
 
         // Track room creation
         if room_stats.room_created_by_user {
@@ -331,6 +355,7 @@ pub fn build_stats(
 
     // Rank top rooms
     let top_rooms = rank_top_rooms(&mut room_message_counts, messages_sent)?;
+    let top_by_type = top_rooms_by_type(&room_message_counts, messages_sent);
 
     // Rank top emojis
     let top_emojis = rank_top_emojis(reactions.by_emoji)?;
@@ -350,13 +375,15 @@ pub fn build_stats(
     let fun = build_fun_section(
         &fun_counters,
         lurking_rooms,
+        unopened_rooms,
         &temporal,
         &coverage.active_dates,
         messages_sent,
+        window_scope.scope_type,
     );
 
     // Build activity section early to consume temporal struct
-    let activity = build_activity_section(temporal, messages_sent)?;
+    let activity = build_activity_section(temporal, messages_sent, window_scope.scope_type)?;
 
     // Build Stats struct
     let stats = Stats {
@@ -377,6 +404,7 @@ pub fn build_stats(
             from: coverage_from,
             to: coverage_to,
             days_active,
+            undecrypted_events: Some(undecrypted).filter(|&n| n > 0),
         },
         summary: Summary {
             messages_sent,
@@ -399,11 +427,29 @@ pub fn build_stats(
             peaks,
         },
         activity,
-        rooms: build_rooms_section(top_rooms, &room_types, active_rooms_count)?,
-        reactions: build_reactions_section(top_emojis, top_messages, total_reactions)?,
+        rooms: build_rooms_section(
+            top_rooms,
+            top_by_type,
+            (!room_type_by_period.is_empty()).then_some(room_type_by_period),
+            &room_types,
+            active_rooms_count,
+        )?,
+        reactions: build_reactions_section(
+            top_emojis,
+            top_messages,
+            total_reactions,
+            given_top_by_period(
+                &fun_counters.reactions_given_by_month,
+                window_scope.scope_type,
+            ),
+        )?,
         created_rooms: build_created_rooms_section(&created_rooms)?,
         threads,
         fun,
+        calls: build_calls_section(&calls, dm_element_calls, window_scope.scope_type),
+        federation: federation::build_federation(network, &room_inputs, account_id, window_scope),
+        room_versions: federation::room_versions(network),
+        spaces: federation::build_spaces(network, &room_inputs, account_id, window_scope),
     };
 
     Ok(stats)
@@ -413,16 +459,102 @@ pub fn build_stats(
 // Helper Functions for Building Sections
 // ============================================================================
 
+/// Period key of a "YYYY-MM" month for the `_by_period` fields: the month in a
+/// year window, the year in life. None for other scopes (field omitted).
+pub(super) fn period_of(month: &str, scope: ScopeKind) -> Option<String> {
+    match scope {
+        ScopeKind::Year => Some(month.to_string()),
+        ScopeKind::Life => month.get(..4).map(str::to_string),
+        _ => None,
+    }
+}
+
+/// Sums month-keyed counts into periods. None when empty or for other scopes.
+fn by_period(by_month: &HashMap<String, i32>, scope: ScopeKind) -> Option<HashMap<String, i32>> {
+    let mut out = HashMap::new();
+    for (month, n) in by_month {
+        if let Some(period) = period_of(month, scope) {
+            *out.entry(period).or_insert(0) += n;
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+/// Adds a room's messages by period to `out`: per-room `by_month` ("MM", year
+/// window) or `by_year` (life). Other scopes add nothing (private).
+fn add_room_type_by_period(
+    out: &mut HashMap<String, MessagesByRoomType>,
+    room: &RoomStatsInput,
+    window_scope: &WindowScope,
+) {
+    let periods: Vec<(String, i32)> = match window_scope.scope_type {
+        ScopeKind::Year => room
+            .stats
+            .by_month
+            .iter()
+            .map(|(m, &n)| (format!("{}-{m}", window_scope.key), n))
+            .collect(),
+        ScopeKind::Life => room
+            .stats
+            .by_year
+            .iter()
+            .map(|(y, &n)| (y.clone(), n))
+            .collect(),
+        _ => return,
+    };
+    for (period, n) in periods.into_iter().filter(|&(_, n)| n > 0) {
+        let e = out.entry(period).or_insert(MessagesByRoomType {
+            dm: None,
+            private: None,
+            public: None,
+        });
+        let slot = match room.room_type {
+            RoomType::Dm => &mut e.dm,
+            RoomType::Private => &mut e.private,
+            RoomType::Public => &mut e.public,
+        };
+        *slot = Some(slot.unwrap_or(0) + n);
+    }
+}
+
+/// Top 3 emojis given, each with its count by period (private). Ties go to
+/// the smallest emoji.
+fn given_top_by_period(
+    by_month: &HashMap<String, HashMap<String, i32>>,
+    scope: ScopeKind,
+) -> Option<HashMap<String, HashMap<String, i32>>> {
+    let mut out: HashMap<String, HashMap<String, i32>> = HashMap::new();
+    for (month, emojis) in by_month {
+        let Some(period) = period_of(month, scope) else {
+            continue;
+        };
+        for (emoji, n) in emojis {
+            *out.entry(emoji.clone())
+                .or_default()
+                .entry(period.clone())
+                .or_insert(0) += n;
+        }
+    }
+    let total = |m: &HashMap<String, i32>| m.values().sum::<i32>();
+    let mut ranked: Vec<_> = out.into_iter().collect();
+    ranked.sort_by(|a, b| total(&b.1).cmp(&total(&a.1)).then_with(|| a.0.cmp(&b.0)));
+    ranked.truncate(3);
+    (!ranked.is_empty()).then(|| ranked.into_iter().collect())
+}
+
 /// Builds the Activity section of stats from temporal aggregates (private).
 fn build_activity_section(
     temporal: TemporalAggregates,
     messages_sent: i32,
+    scope: ScopeKind,
 ) -> Result<Option<Activity>> {
     if messages_sent == 0 {
         return Ok(None);
     }
 
     Ok(Some(Activity {
+        by_date: (scope == ScopeKind::Year && !temporal.by_day.is_empty())
+            .then(|| temporal.by_day.clone()),
         by_year: if !temporal.by_year.is_empty() {
             Some(temporal.by_year)
         } else {
@@ -460,9 +592,11 @@ fn build_activity_section(
 fn build_fun_section(
     counters: &FunCounters,
     lurking_rooms: i32,
+    unopened_rooms: i32,
     temporal: &TemporalAggregates,
     active_dates: &HashMap<String, bool>,
     messages_sent: i32,
+    scope: ScopeKind,
 ) -> Option<Fun> {
     let count = |n: usize| (n > 0).then_some(n as i32);
     let share = |n: i32| {
@@ -483,6 +617,7 @@ fn build_fun_section(
     let (longest_streak_days, longest_break_days) = streak_and_break(active_dates);
 
     let fun = Fun {
+        encrypted_by_period: by_period(&counters.encrypted_by_month, scope),
         longest_streak_days,
         longest_break_days,
         favorite_weekday: favorite_weekday(&weekday),
@@ -506,8 +641,98 @@ fn build_fun_section(
             .map(|(emoji, _)| emoji.clone()),
         lurking_rooms: (lurking_rooms > 0).then_some(lurking_rooms),
         encrypted_share: share(counters.encrypted_messages as i32),
+        text_sent: count(counters.text_messages),
+        voice_sent: count(counters.voice),
+        stickers_sent: count(counters.stickers),
+        polls_started: count(counters.polls),
+        locations_sent: count(counters.locations),
+        unopened_rooms: (unopened_rooms > 0).then_some(unopened_rooms),
+        messages_removed: (counters.removed_own + counters.removed_others > 0).then_some(
+            MessagesRemoved {
+                own: counters.removed_own,
+                others: counters.removed_others,
+            },
+        ),
     };
     (fun != Fun::default()).then_some(fun)
+}
+
+/// Builds the Calls section of stats (private). None without any call.
+fn build_calls_section(
+    c: &CallCounters,
+    dm_element_calls: usize,
+    scope: ScopeKind,
+) -> Option<Calls> {
+    let count = |n: usize| (n > 0).then_some(n as i32);
+    let minutes = |ms: i64| (ms / 60_000) as i32;
+    let total = c.legacy_calls + c.element_calls + c.jitsi_started;
+    (total > 0).then(|| Calls {
+        total: total as i32,
+        minutes: minutes(c.legacy_ms) + minutes(c.element_ms),
+        legacy: (c.legacy_calls > 0).then(|| CallKind {
+            calls: c.legacy_calls as i32,
+            minutes: minutes(c.legacy_ms),
+        }),
+        element_call: (c.element_calls > 0).then(|| ElementCalls {
+            calls: c.element_calls as i32,
+            minutes: minutes(c.element_ms),
+            dm: count(dm_element_calls),
+            group: count(c.element_calls - dm_element_calls),
+        }),
+        jitsi_started: count(c.jitsi_started),
+        longest_minutes: (c.longest_ms >= 60_000).then(|| minutes(c.longest_ms)),
+        minutes_by_bucket: minutes_by_bucket(c, scope),
+        by_period: calls_by_period(c, scope),
+    })
+}
+
+/// Bucket of a local hour `YYYY-MM-DDTHH` for `calls.minutes_by_bucket`: ISO
+/// week (year, as pagination's `by_week`), date (month, week), hour (day),
+/// month (life). None for an unparsable hour.
+pub(super) fn bucket_of(hour: &str, scope: ScopeKind) -> Option<String> {
+    use chrono::Datelike;
+    let date = chrono::NaiveDate::parse_from_str(hour.get(..10)?, "%Y-%m-%d").ok()?;
+    match scope {
+        ScopeKind::Year => {
+            let w = date.iso_week();
+            Some(format!("{}-W{:02}", w.year(), w.week()))
+        }
+        ScopeKind::Month | ScopeKind::Week => Some(hour[..10].to_string()),
+        ScopeKind::Day => hour.get(11..13).map(str::to_string),
+        ScopeKind::Life => Some(hour[..7].to_string()),
+    }
+}
+
+/// Call minutes by bucket, truncated after summing ms; zero buckets omitted.
+fn minutes_by_bucket(c: &CallCounters, scope: ScopeKind) -> Option<HashMap<String, i32>> {
+    let mut ms: HashMap<String, i64> = HashMap::new();
+    for (hour, m) in &c.by_hour {
+        if let Some(b) = bucket_of(hour, scope) {
+            *ms.entry(b).or_insert(0) += m.ms;
+        }
+    }
+    let out: HashMap<_, _> = ms
+        .into_iter()
+        .map(|(b, ms)| (b, (ms / 60_000) as i32))
+        .filter(|&(_, m)| m > 0)
+        .collect();
+    (!out.is_empty()).then_some(out)
+}
+
+/// Calls and minutes by period, minutes truncated as `Calls::minutes` (private).
+fn calls_by_period(c: &CallCounters, scope: ScopeKind) -> Option<HashMap<String, CallPeriod>> {
+    let mut out: HashMap<String, CallPeriod> = HashMap::new();
+    for (month, m) in &c.by_month {
+        if let Some(period) = period_of(month, scope) {
+            let e = out.entry(period).or_insert(CallPeriod {
+                count: 0,
+                minutes: 0,
+            });
+            e.count += m.calls;
+            e.minutes += (m.ms / 60_000) as i32;
+        }
+    }
+    (!out.is_empty()).then_some(out)
 }
 
 /// Builds the Threads section of stats (private). None without thread activity.
@@ -591,6 +816,8 @@ fn streak_and_break(active_dates: &HashMap<String, bool>) -> (Option<i32>, Optio
 /// Builds the Rooms section of stats (private).
 fn build_rooms_section(
     top_rooms: Vec<RoomEntry>,
+    top_by_type: Option<RoomsByType>,
+    messages_by_room_type_by_period: Option<HashMap<String, MessagesByRoomType>>,
     room_types: &RoomTypeMetrics,
     active_rooms_count: i32,
 ) -> Result<Option<Rooms>> {
@@ -600,6 +827,8 @@ fn build_rooms_section(
 
     Ok(Some(Rooms {
         total: active_rooms_count,
+        messages_by_room_type_by_period,
+        top_by_type,
         top: if !top_rooms.is_empty() {
             Some(top_rooms)
         } else {
@@ -630,13 +859,15 @@ fn build_reactions_section(
     top_emojis: Vec<EmojiEntry>,
     top_messages: Vec<MessageReactionEntry>,
     total_reactions: i32,
+    given_top_by_period: Option<HashMap<String, HashMap<String, i32>>>,
 ) -> Result<Option<Reactions>> {
-    if total_reactions == 0 {
+    if total_reactions == 0 && given_top_by_period.is_none() {
         return Ok(None);
     }
 
     Ok(Some(Reactions {
-        total: Some(total_reactions),
+        total: Some(total_reactions).filter(|&n| n > 0),
+        given_top_by_period,
         top_emojis: if !top_emojis.is_empty() {
             Some(top_emojis)
         } else {
@@ -691,20 +922,46 @@ fn rank_top_rooms(
         .iter()
         .take(5)
         .map(|(room_id, room_name, _room_type, count)| {
-            let percentage = if messages_sent > 0 {
-                Some((*count as f64 / messages_sent as f64) * 100.0)
-            } else {
-                None
-            };
-
-            RoomEntry {
-                name: room_name.clone(),
-                messages: *count,
-                percentage,
-                permalink: format!("https://matrix.to/#/{}", room_id),
-            }
+            room_entry(room_id, room_name, *count, messages_sent)
         })
         .collect())
+}
+
+/// One ranked room, with its share of all messages (private).
+fn room_entry(
+    room_id: &str,
+    room_name: &Option<String>,
+    count: i32,
+    messages_sent: i32,
+) -> RoomEntry {
+    RoomEntry {
+        name: room_name.clone(),
+        messages: count,
+        percentage: (messages_sent > 0).then(|| (count as f64 / messages_sent as f64) * 100.0),
+        permalink: format!("https://matrix.to/#/{}", room_id),
+    }
+}
+
+/// Top 5 rooms of each type, from counts already sorted by `rank_top_rooms`.
+fn top_rooms_by_type(
+    sorted: &[(String, Option<String>, RoomType, i32)],
+    messages_sent: i32,
+) -> Option<RoomsByType> {
+    let top = |t: RoomType| {
+        let v: Vec<_> = sorted
+            .iter()
+            .filter(|r| r.2 == t)
+            .take(5)
+            .map(|(id, name, _, n)| room_entry(id, name, *n, messages_sent))
+            .collect();
+        (!v.is_empty()).then_some(v)
+    };
+    let r = RoomsByType {
+        dm: top(RoomType::Dm),
+        private: top(RoomType::Private),
+        public: top(RoomType::Public),
+    };
+    (r.dm.is_some() || r.private.is_some() || r.public.is_some()).then_some(r)
 }
 
 /// Ranks top emojis by reaction count (private).
@@ -853,6 +1110,7 @@ fn compute_peaks(
 
 #[cfg(test)]
 mod tests {
+    use super::super::members::SpaceInfo;
     use super::super::types::ThreadReplies;
     use super::*;
     use crate::stats::ScopeKind;
@@ -924,6 +1182,7 @@ mod tests {
             room_id: "!room1:example.org".to_string(),
             room_name: Some("Test Room".to_string()),
             room_type: RoomType::Private,
+            opened: None,
             stats: room_stats,
         };
 
@@ -936,6 +1195,7 @@ mod tests {
             None,
             &window_scope,
             5,
+            &Network::default(),
         )
         .unwrap();
 
@@ -980,6 +1240,7 @@ mod tests {
             room_id: "!room1:example.org".to_string(),
             room_name: Some("Room 1".to_string()),
             room_type: RoomType::Dm,
+            opened: None,
             stats: room1_stats,
         };
 
@@ -987,6 +1248,7 @@ mod tests {
             room_id: "!room2:example.org".to_string(),
             room_name: Some("Room 2".to_string()),
             room_type: RoomType::Public,
+            opened: None,
             stats: room2_stats,
         };
 
@@ -999,6 +1261,7 @@ mod tests {
             None,
             &window_scope,
             10,
+            &Network::default(),
         )
         .unwrap();
 
@@ -1023,6 +1286,7 @@ mod tests {
             room_id: "!room1:example.org".to_string(),
             room_name: Some("Created Room".to_string()),
             room_type: RoomType::Dm,
+            opened: None,
             stats: room_stats,
         };
 
@@ -1035,6 +1299,7 @@ mod tests {
             None,
             &window_scope,
             1,
+            &Network::default(),
         )
         .unwrap();
 
@@ -1066,6 +1331,7 @@ mod tests {
             room_id: "!room1:example.org".to_string(),
             room_name: Some("Reaction Room".to_string()),
             room_type: RoomType::Private,
+            opened: None,
             stats: room_stats,
         };
 
@@ -1078,6 +1344,7 @@ mod tests {
             None,
             &window_scope,
             1,
+            &Network::default(),
         )
         .unwrap();
 
@@ -1102,6 +1369,7 @@ mod tests {
             room_id: "!room1:example.org".to_string(),
             room_name: Some("Empty Room".to_string()),
             room_type: RoomType::Private,
+            opened: None,
             stats: room_stats,
         };
 
@@ -1114,6 +1382,7 @@ mod tests {
             None,
             &window_scope,
             1,
+            &Network::default(),
         )
         .unwrap();
 
@@ -1164,6 +1433,7 @@ mod tests {
                 room_id: id.to_string(),
                 room_name: None,
                 room_type: RoomType::Private,
+                opened: None,
                 stats,
             })
             .collect();
@@ -1174,6 +1444,7 @@ mod tests {
             None,
             &create_test_window_scope(),
             2,
+            &Network::default(),
         )
         .unwrap();
 
@@ -1199,6 +1470,87 @@ mod tests {
     }
 
     #[test]
+    fn unopened_rooms_split_from_lurking() {
+        let stats = build_with_silent_rooms([Some(true), Some(false), Some(false)]);
+        let fun = stats.fun.unwrap();
+        assert_eq!(fun.lurking_rooms, Some(1));
+        assert_eq!(fun.unopened_rooms, Some(2));
+    }
+
+    #[test]
+    fn unknown_opened_room_does_not_break_split() {
+        let stats = build_with_silent_rooms([Some(false), None, Some(true)]);
+        let fun = stats.fun.unwrap();
+        assert_eq!(fun.unopened_rooms, Some(1));
+        assert_eq!(fun.lurking_rooms, Some(2));
+    }
+
+    #[test]
+    fn past_window_keeps_v3_lurking() {
+        let stats = build_with_silent_rooms([None, None, None]);
+        let fun = stats.fun.unwrap();
+        assert_eq!(fun.lurking_rooms, Some(3));
+        assert_eq!(fun.unopened_rooms, None);
+    }
+
+    /// Stats of rooms where others posted and the account did not.
+    fn build_with_silent_rooms(opened: [Option<bool>; 3]) -> Stats {
+        let rooms = opened
+            .into_iter()
+            .enumerate()
+            .map(|(i, opened)| RoomStatsInput {
+                room_id: format!("!r{i}:example.org"),
+                room_name: None,
+                room_type: RoomType::Private,
+                stats: DetailedPaginationStats {
+                    other_messages: 5,
+                    ..Default::default()
+                },
+                opened,
+            })
+            .collect();
+        build_stats(
+            rooms,
+            "@user:example.org",
+            None,
+            None,
+            &create_test_window_scope(),
+            3,
+            &Network::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn messages_removed_from_silent_rooms() {
+        let mut stats = DetailedPaginationStats::default();
+        stats.fun.removed_others = 2;
+        let room = RoomStatsInput {
+            room_id: "!r:example.org".to_string(),
+            room_name: None,
+            room_type: RoomType::Private,
+            stats,
+            opened: None,
+        };
+        let fun = build_stats(
+            vec![room],
+            "@user:example.org",
+            None,
+            None,
+            &create_test_window_scope(),
+            1,
+            &Network::default(),
+        )
+        .unwrap()
+        .fun
+        .unwrap();
+        assert_eq!(
+            fun.messages_removed,
+            Some(MessagesRemoved { own: 0, others: 2 })
+        );
+    }
+
+    #[test]
     fn test_build_stats_threads() {
         let replies = |total, by_user| ThreadReplies { total, by_user };
         let mut a = create_test_room_stats();
@@ -1216,6 +1568,7 @@ mod tests {
                 room_id: id.to_string(),
                 room_name: None,
                 room_type: RoomType::Private,
+                opened: None,
                 stats,
             })
             .collect();
@@ -1226,6 +1579,7 @@ mod tests {
             None,
             &create_test_window_scope(),
             2,
+            &Network::default(),
         )
         .unwrap();
 
@@ -1262,6 +1616,7 @@ mod tests {
             None,
             &create_test_window_scope(),
             0,
+            &Network::default(),
         )
         .unwrap();
         assert!(none.threads.is_none());
@@ -1337,25 +1692,37 @@ mod tests {
                 room_id: "!room1:example.org".to_string(),
                 room_name: Some("Room 1".to_string()),
                 room_type: RoomType::Private,
+                opened: None,
                 stats: room1_stats,
             },
             RoomStatsInput {
                 room_id: "!room2:example.org".to_string(),
                 room_name: Some("Room 2".to_string()),
                 room_type: RoomType::Private,
+                opened: None,
                 stats: room2_stats,
             },
             RoomStatsInput {
                 room_id: "!room3:example.org".to_string(),
                 room_name: Some("Room 3".to_string()),
                 room_type: RoomType::Private,
+                opened: None,
                 stats: room3_stats,
             },
         ];
 
         let window_scope = create_test_window_scope();
 
-        let stats = build_stats(rooms, "@user:example.org", None, None, &window_scope, 3).unwrap();
+        let stats = build_stats(
+            rooms,
+            "@user:example.org",
+            None,
+            None,
+            &window_scope,
+            3,
+            &Network::default(),
+        )
+        .unwrap();
 
         let top_rooms = stats.rooms.unwrap().top.unwrap();
         assert_eq!(top_rooms.len(), 3);
@@ -1369,5 +1736,360 @@ mod tests {
 
         assert_eq!(top_rooms[2].name, Some("Room 3".to_string()));
         assert_eq!(top_rooms[2].messages, 50);
+    }
+
+    #[test]
+    fn undecrypted_events_and_by_date_reach_stats() {
+        let room = |id: &str, undecrypted| RoomStatsInput {
+            room_id: id.to_string(),
+            room_name: None,
+            room_type: RoomType::Private,
+            opened: None,
+            stats: DetailedPaginationStats {
+                undecrypted,
+                ..create_test_room_stats()
+            },
+        };
+        let build = |scope: &WindowScope| {
+            build_stats(
+                vec![room("!a:example.org", 2), room("!b:example.org", 3)],
+                "@user:example.org",
+                None,
+                None,
+                scope,
+                2,
+                &Network::default(),
+            )
+            .unwrap()
+        };
+
+        let year = build(&create_test_window_scope());
+        assert_eq!(year.coverage.undecrypted_events, Some(5));
+        let by_date = year.activity.unwrap().by_date.unwrap();
+        assert_eq!(by_date.get("2025-01-15"), Some(&10));
+        assert_eq!(by_date.values().sum::<i32>(), year.summary.messages_sent);
+
+        let month = build(&WindowScope {
+            scope_type: ScopeKind::Month,
+            key: "2025-01".to_string(),
+            from: chrono::NaiveDate::from_ymd_opt(2025, 1, 1).unwrap(),
+            to: chrono::NaiveDate::from_ymd_opt(2025, 1, 31).unwrap(),
+        });
+        assert!(month.activity.unwrap().by_date.is_none());
+    }
+
+    #[test]
+    fn calls_section_sums_rooms_and_splits_dm_group() {
+        use super::super::calls::CallCounters;
+        let room = |room_type, user_events, calls| RoomStatsInput {
+            room_id: "!r:example.org".to_string(),
+            room_name: None,
+            room_type,
+            opened: None,
+            stats: DetailedPaginationStats {
+                user_events,
+                calls,
+                ..create_test_room_stats()
+            },
+        };
+        let build = |rooms| {
+            build_stats(
+                rooms,
+                "@user:example.org",
+                None,
+                None,
+                &create_test_window_scope(),
+                3,
+                &Network::default(),
+            )
+            .unwrap()
+        };
+        let counters = |legacy: (usize, i64), element: (usize, i64), jitsi| {
+            let mut c = CallCounters::default();
+            (c.legacy_calls, c.legacy_ms) = legacy;
+            (c.element_calls, c.element_ms) = element;
+            c.jitsi_started = jitsi;
+            c
+        };
+        let dm = counters((0, 0), (2, 125_000), 0);
+        // No message from the user in this room: its calls still count.
+        let group = counters((1, 119_999), (1, 60_000), 0);
+        let jitsi = counters((0, 0), (0, 0), 1);
+
+        let stats = build(vec![
+            room(RoomType::Dm, 10, dm),
+            room(RoomType::Private, 0, group),
+            room(RoomType::Public, 10, jitsi),
+        ]);
+        let calls = stats.calls.unwrap();
+        assert_eq!(calls.total, 5, "2 + 1 Element Call, 1 legacy, 1 Jitsi");
+        assert_eq!(calls.minutes, 4, "Element Call 3 + legacy 1, rounded down");
+        let legacy = calls.legacy.unwrap();
+        assert_eq!((legacy.calls, legacy.minutes), (1, 1));
+        let element = calls.element_call.unwrap();
+        assert_eq!((element.calls, element.minutes), (3, 3));
+        assert_eq!((element.dm, element.group), (Some(2), Some(1)));
+        assert_eq!(calls.jitsi_started, Some(1));
+
+        let only_jitsi = build(vec![room(RoomType::Dm, 10, counters((0, 0), (0, 0), 2))])
+            .calls
+            .unwrap();
+        assert_eq!((only_jitsi.total, only_jitsi.minutes), (2, 0));
+        assert!(only_jitsi.legacy.is_none() && only_jitsi.element_call.is_none());
+
+        let none = build(vec![room(RoomType::Dm, 10, CallCounters::default())]);
+        assert!(none.calls.is_none());
+    }
+
+    #[test]
+    fn bucket_of_each_scope() {
+        let h = "2026-03-02T21";
+        assert_eq!(bucket_of(h, ScopeKind::Year).unwrap(), "2026-W10");
+        assert_eq!(bucket_of(h, ScopeKind::Month).unwrap(), "2026-03-02");
+        assert_eq!(bucket_of(h, ScopeKind::Week).unwrap(), "2026-03-02");
+        assert_eq!(bucket_of(h, ScopeKind::Day).unwrap(), "21");
+        assert_eq!(bucket_of(h, ScopeKind::Life).unwrap(), "2026-03");
+    }
+
+    #[test]
+    fn calls_buckets_and_longest() {
+        use super::super::calls::{CallCounters, CallMonth};
+        let mut c = CallCounters::default();
+        (c.legacy_calls, c.legacy_ms) = (2, 50 * 60_000);
+        c.longest_ms = 30 * 60_000;
+        c.by_hour.insert(
+            "2026-03-02T21".into(),
+            CallMonth {
+                calls: 2,
+                ms: 20 * 60_000,
+            },
+        );
+        // Under a minute in its bucket: omitted.
+        c.by_hour.insert(
+            "2026-03-09T10".into(),
+            CallMonth {
+                calls: 1,
+                ms: 30_000,
+            },
+        );
+        let room = RoomStatsInput {
+            room_id: "!r:example.org".to_string(),
+            room_name: None,
+            room_type: RoomType::Dm,
+            opened: None,
+            stats: DetailedPaginationStats {
+                calls: c,
+                ..create_test_room_stats()
+            },
+        };
+        let scope = WindowScope {
+            scope_type: ScopeKind::Year,
+            key: "2026".to_string(),
+            ..create_test_window_scope()
+        };
+        let stats = build_stats(
+            vec![room],
+            "@user:example.org",
+            None,
+            None,
+            &scope,
+            3,
+            &Network::default(),
+        )
+        .unwrap();
+        let calls = stats.calls.unwrap();
+        assert_eq!(calls.longest_minutes, Some(30));
+        let want: HashMap<String, i32> = [("2026-W10".to_string(), 20)].into();
+        assert_eq!(calls.minutes_by_bucket, Some(want));
+    }
+
+    fn v5_room(
+        id: &str,
+        room_type: RoomType,
+        by_month: &[(&str, i32)],
+        by_year: &[(&str, i32)],
+    ) -> RoomStatsInput {
+        let to_map = |v: &[(&str, i32)]| v.iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        let by_month: HashMap<String, i32> = to_map(by_month);
+        RoomStatsInput {
+            room_id: id.to_string(),
+            room_name: Some(id.to_string()),
+            room_type,
+            opened: None,
+            stats: DetailedPaginationStats {
+                user_events: by_month.values().sum::<i32>() as usize,
+                by_month,
+                by_year: to_map(by_year),
+                ..Default::default()
+            },
+        }
+    }
+
+    fn v5_scope(kind: ScopeKind, key: &str) -> WindowScope {
+        WindowScope {
+            scope_type: kind,
+            key: key.to_string(),
+            ..create_test_window_scope()
+        }
+    }
+
+    fn v5_build(rooms: Vec<RoomStatsInput>, scope: &WindowScope) -> Stats {
+        build_stats(
+            rooms,
+            "@u:example.org",
+            None,
+            None,
+            scope,
+            2,
+            &Network::default(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn v5_fields_year_window() {
+        let rooms = vec![
+            v5_room("!dm:x", RoomType::Dm, &[("03", 3)], &[]),
+            v5_room("!pub:x", RoomType::Public, &[("03", 2), ("04", 1)], &[]),
+        ];
+        let stats = v5_build(rooms, &v5_scope(ScopeKind::Year, "2026"));
+        let r = stats.rooms.unwrap();
+        let by = r.messages_by_room_type_by_period.unwrap();
+        assert_eq!(by["2026-03"].dm, Some(3));
+        assert_eq!(by["2026-03"].public, Some(2));
+        assert_eq!(by["2026-03"].private, None);
+        assert_eq!(by["2026-04"].public, Some(1));
+        let top = r.top_by_type.unwrap();
+        assert_eq!(top.dm.unwrap()[0].messages, 3);
+        assert!(top.private.is_none());
+    }
+
+    #[test]
+    fn v5_fields_life_rolls_up_to_years() {
+        let mut room = v5_room("!a:x", RoomType::Dm, &[], &[("2025", 4), ("2026", 6)]);
+        room.stats.user_events = 10;
+        room.stats.fun.encrypted_by_month =
+            HashMap::from([("2025-11".to_string(), 1), ("2026-01".to_string(), 2)]);
+        let stats = v5_build(vec![room], &v5_scope(ScopeKind::Life, "life"));
+        let enc = stats.fun.unwrap().encrypted_by_period.unwrap();
+        assert_eq!(
+            enc,
+            HashMap::from([("2025".to_string(), 1), ("2026".to_string(), 2)])
+        );
+        let by = stats
+            .rooms
+            .unwrap()
+            .messages_by_room_type_by_period
+            .unwrap();
+        assert_eq!(by["2025"].dm, Some(4));
+        assert_eq!(by["2026"].dm, Some(6));
+    }
+
+    #[test]
+    fn v5_fields_absent_for_month_window() {
+        let mut room = v5_room("!a:x", RoomType::Dm, &[("03", 3)], &[("2026", 3)]);
+        room.stats.fun.encrypted_by_month = HashMap::from([("2026-03".to_string(), 1)]);
+        room.stats.fun.reactions_given_by_month =
+            HashMap::from([("2026-03".to_string(), HashMap::from([("x".to_string(), 1)]))]);
+        room.stats.calls.by_month.insert(
+            "2026-03".to_string(),
+            super::super::calls::CallMonth {
+                calls: 1,
+                ms: 60_000,
+            },
+        );
+        room.stats.calls.jitsi_started = 1;
+        let stats = v5_build(vec![room], &v5_scope(ScopeKind::Month, "2026-03"));
+        let r = stats.rooms.unwrap();
+        assert!(r.messages_by_room_type_by_period.is_none());
+        assert!(r.top_by_type.is_some());
+        assert!(stats.fun.is_none_or(|f| f.encrypted_by_period.is_none()));
+        assert!(stats.reactions.is_none());
+        assert!(stats.calls.unwrap().by_period.is_none());
+    }
+
+    #[test]
+    fn given_top_by_period_keeps_top_three() {
+        let mut room = v5_room("!a:x", RoomType::Dm, &[("03", 1)], &[]);
+        let month = |e: &[(&str, i32)]| e.iter().map(|(k, n)| (k.to_string(), *n)).collect();
+        room.stats.fun.reactions_given_by_month = HashMap::from([
+            (
+                "2026-01".to_string(),
+                month(&[("👍", 3), ("😂", 4), ("❤️", 1)]),
+            ),
+            ("2026-02".to_string(), month(&[("👍", 2), ("🎉", 3)])),
+        ]);
+        let stats = v5_build(vec![room], &v5_scope(ScopeKind::Year, "2026"));
+        let given = stats.reactions.unwrap().given_top_by_period.unwrap();
+        let mut keys: Vec<_> = given.keys().cloned().collect();
+        keys.sort();
+        let mut want = vec!["👍".to_string(), "😂".to_string(), "🎉".to_string()];
+        want.sort();
+        assert_eq!(keys, want);
+        assert_eq!(given["👍"]["2026-02"], 2);
+    }
+
+    #[test]
+    fn calls_by_period_minutes() {
+        let mut room = v5_room("!a:x", RoomType::Dm, &[("03", 1)], &[]);
+        room.stats.calls.legacy_calls = 2;
+        room.stats.calls.legacy_ms = 150_000;
+        room.stats.calls.by_month.insert(
+            "2026-03".to_string(),
+            super::super::calls::CallMonth {
+                calls: 2,
+                ms: 150_000,
+            },
+        );
+        let stats = v5_build(vec![room], &v5_scope(ScopeKind::Year, "2026"));
+        let p = &stats.calls.unwrap().by_period.unwrap()["2026-03"];
+        assert_eq!((p.count, p.minutes), (2, 2));
+    }
+
+    #[test]
+    fn space_changes_no_room_figure() {
+        let build = |network: &Network| {
+            let input = RoomStatsInput {
+                room_id: "!room1:example.org".to_string(),
+                room_name: Some("Room".to_string()),
+                room_type: RoomType::Private,
+                opened: None,
+                stats: DetailedPaginationStats {
+                    fully_crawled: true,
+                    user_events: 3,
+                    by_month: HashMap::from([("01".to_string(), 3)]),
+                    ..Default::default()
+                },
+            };
+            let scope = WindowScope::parse("2025").unwrap();
+            let mut stats = build_stats(
+                vec![input],
+                "@me:example.org",
+                None,
+                None,
+                &scope,
+                1,
+                network,
+            )
+            .unwrap();
+            stats.spaces = None;
+            stats.generated_at = String::new();
+            serde_json::to_value(&stats).unwrap()
+        };
+        let with_space = Network {
+            room_ids: vec!["!room1:example.org".to_string()],
+            spaces: vec![SpaceInfo {
+                room_id: "!space:example.org".to_string(),
+                name: "Space".to_string(),
+                children: vec!["!room1:example.org".to_string()],
+                joined_ts: Some(1_740_000_000_000),
+            }],
+            ..Default::default()
+        };
+        let without = Network {
+            room_ids: vec!["!room1:example.org".to_string()],
+            ..Default::default()
+        };
+        assert_eq!(build(&with_space), build(&without));
     }
 }

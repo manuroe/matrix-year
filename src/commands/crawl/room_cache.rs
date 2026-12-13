@@ -9,16 +9,23 @@
 //! (the SQLite store does not encrypt custom values), and dropped when
 //! `VERSION`, the stats schema or the local UTC offset changes. `my reset` and
 //! the web logout delete the state store, hence the cache.
+//!
+//! It also keeps each room's member snapshot (`crawl::members`), keyed by
+//! room only, in the same encrypted custom values.
 use anyhow::Result;
 use matrix_sdk::Client;
 use matrix_sdk_store_encryption::StoreCipher;
 use serde::{Deserialize, Serialize};
 
+use super::members::Snapshot;
 use super::types::DetailedPaginationStats;
 use crate::sdk::SdkResultExt;
 
 /// Bump when the aggregation changes without a stats schema change.
-const VERSION: u32 = 1;
+const VERSION: u32 = 6;
+
+/// Bump when `members::Snapshot` changes.
+const SNAPSHOT_VERSION: u32 = 1;
 
 /// Custom value holding this cache's cipher, encrypted with the passphrase.
 const CIPHER_KEY: &[u8] = b"my.room_cache.cipher";
@@ -32,6 +39,12 @@ struct Entry<S> {
     utc_offset: i32,
     latest_event_id: String,
     stats: S,
+}
+
+#[derive(Serialize, Deserialize)]
+struct SnapshotEntry<S> {
+    version: u32,
+    snapshot: S,
 }
 
 pub struct RoomCache {
@@ -116,6 +129,39 @@ impl RoomCache {
             .anyhow()
     }
 
+    /// Member snapshots are kept per room, across windows.
+    fn snapshot_key(room_id: &str) -> Vec<u8> {
+        format!("my.members.{room_id}").into_bytes()
+    }
+
+    /// The room's member snapshot (`crawl::members`).
+    pub async fn get_snapshot(&self, room_id: &str) -> Option<Snapshot> {
+        let store = self.client.state_store();
+        let key = Self::snapshot_key(room_id);
+        let bytes = store.get_custom_value(&key).await.ok()??;
+        match self.cipher.decrypt_value::<SnapshotEntry<Snapshot>>(&bytes) {
+            Ok(entry) if entry.version == SNAPSHOT_VERSION => Some(entry.snapshot),
+            // Stale format or undecryptable: drop it.
+            _ => {
+                let _ = store.remove_custom_value(&key).await;
+                None
+            }
+        }
+    }
+
+    pub async fn put_snapshot(&self, room_id: &str, snapshot: &Snapshot) -> Result<()> {
+        let entry = SnapshotEntry {
+            version: SNAPSHOT_VERSION,
+            snapshot,
+        };
+        let bytes = self.cipher.encrypt_value(&entry).anyhow()?;
+        self.client
+            .state_store()
+            .set_custom_value_no_read(&Self::snapshot_key(room_id), bytes)
+            .await
+            .anyhow()
+    }
+
     fn is_current<S>(&self, entry: &Entry<S>) -> bool {
         entry.version == VERSION
             && entry.schema_version == crate::stats::SCHEMA_VERSION
@@ -140,8 +186,9 @@ fn utc_offset() -> i32 {
 #[cfg(all(test, not(target_family = "wasm")))]
 mod tests {
     use super::*;
+    use crate::commands::crawl::members::Network;
     use crate::commands::crawl::stats_builder::{build_stats, RoomStatsInput};
-    use crate::commands::crawl::types::ThreadReplies;
+    use crate::commands::crawl::types::{MemberChange, ThreadReplies};
     use crate::commands::crawl::RoomType;
     use crate::window::WindowScope;
     use std::collections::HashMap;
@@ -176,6 +223,14 @@ mod tests {
                     by_user: 1,
                 },
             )]),
+            member_changes: vec![MemberChange {
+                ts: 1_738_000_000_000 + i64::from(seed),
+                user_id: format!("@u{seed}:example.org"),
+                before: false,
+                after: true,
+            }],
+            writers: HashMap::from([(format!("@u{seed}:example.org"), s("2025-01"))]),
+            received_by_server: HashMap::from([(s("example.org"), 5 + seed)]),
             ..Default::default()
         };
         stats.fun.text_messages = 9;
@@ -183,6 +238,8 @@ mod tests {
         stats.fun.longest_message_chars = 40;
         stats.fun.replies = 2;
         stats.fun.reactions_given = HashMap::from([(s("🎉"), 1)]);
+        stats.fun.removed_own = 1 + seed;
+        stats.fun.removed_others = 1;
         stats
     }
 
@@ -194,6 +251,7 @@ mod tests {
                 room_id: format!("!r{i}:example.org"),
                 room_name: Some(format!("Room {i}")),
                 room_type: [RoomType::Dm, RoomType::Public, RoomType::Private][i % 3],
+                opened: None,
                 stats,
             })
             .collect()
@@ -201,7 +259,16 @@ mod tests {
 
     fn stats_json(rooms: Vec<DetailedPaginationStats>) -> serde_json::Value {
         let scope = WindowScope::parse("2025").unwrap();
-        let stats = build_stats(inputs(rooms), "@me:example.org", None, None, &scope, 5).unwrap();
+        let stats = build_stats(
+            inputs(rooms),
+            "@me:example.org",
+            None,
+            None,
+            &scope,
+            5,
+            &Network::default(),
+        )
+        .unwrap();
         serde_json::to_value(stats).unwrap()
     }
 
@@ -233,6 +300,12 @@ mod tests {
         for seed in 0..2 {
             merged.push(reopened.get(&format!("!r{seed}"), "$latest").await.unwrap());
         }
+        // The stats below do not cover every field: check those round trips directly.
+        let fresh = room(0);
+        assert_eq!(merged[0].member_changes, fresh.member_changes);
+        assert_eq!(merged[0].writers, fresh.writers);
+        assert_eq!(merged[0].received_by_server, fresh.received_by_server);
+        assert_eq!(merged[0].fun, fresh.fun);
         merged.push(room(2));
 
         assert_eq!(stats_json(merged), stats_json((0..3).map(room).collect()));
@@ -277,6 +350,33 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(!String::from_utf8_lossy(&raw).contains("$latest"));
+    }
+
+    #[tokio::test]
+    async fn member_snapshots_round_trip_across_windows_encrypted() {
+        let client = client().await;
+        let cache = RoomCache::open(&client, "passphrase", "2025")
+            .await
+            .unwrap();
+        let snapshot = Snapshot {
+            valid_at_ts: 500,
+            latest_event_id: "$latest".to_owned(),
+            joined: ["@a:example.org".to_owned()].into(),
+        };
+        cache.put_snapshot("!r", &snapshot).await.unwrap();
+
+        let other = RoomCache::open(&client, "passphrase", "2024")
+            .await
+            .unwrap();
+        assert_eq!(other.get_snapshot("!r").await, Some(snapshot));
+        assert_eq!(other.get_snapshot("!other").await, None);
+        let raw = client
+            .state_store()
+            .get_custom_value(&RoomCache::snapshot_key("!r"))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&raw).contains("@a:example.org"));
     }
 
     #[test]

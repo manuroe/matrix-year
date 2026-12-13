@@ -1,6 +1,55 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "matrix-year statistics",
+  "$defs": {
+    "space_node": {
+      "type": "object",
+      "required": ["rooms"],
+      "additionalProperties": false,
+      "properties": {
+        "rooms": { "type": "integer", "minimum": 0 },
+        "subs": { "type": "array", "items": { "$ref": "#/$defs/space_node" } }
+      }
+    },
+    "space_entry": {
+      "type": "object",
+      "required": ["name", "rooms", "messages"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "rooms": { "type": "integer", "minimum": 0 },
+        "messages": { "type": "integer", "minimum": 0 },
+        "subs": {
+          "type": "array",
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/space_entry" }
+        }
+      }
+    },
+    "start_end": {
+      "type": "object",
+      "required": ["end"],
+      "additionalProperties": false,
+      "properties": {
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "room_entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["messages", "permalink"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": ["string", "null"] },
+          "messages": { "type": "integer", "minimum": 0 },
+          "percentage": { "type": "number", "minimum": 0, "maximum": 100 },
+          "permalink": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  },
   "type": "object",
   "required": [
     "schema_version",
@@ -13,8 +62,7 @@
   "additionalProperties": false,
   "properties": {
     "schema_version": {
-      "type": "integer",
-      "minimum": 1
+      "const": 4
     },
 
     "scope": {
@@ -61,7 +109,8 @@
       "properties": {
         "from": { "type": "string", "format": "date" },
         "to": { "type": "string", "format": "date" },
-        "days_active": { "type": "integer", "minimum": 0 }
+        "days_active": { "type": "integer", "minimum": 0 },
+        "undecrypted_events": { "type": "integer", "minimum": 0 }
       }
     },
 
@@ -159,6 +208,11 @@
         "by_year": {
           "type": "object",
           "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "by_date": {
+          "type": "object",
+          "description": "YYYY-MM-DD to message count, local dates, zero days omitted. Year scope only.",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
         }
       }
     },
@@ -192,6 +246,29 @@
               "permalink": { "type": "string", "format": "uri" }
             }
           }
+        },
+        "messages_by_room_type_by_period": {
+          "type": "object",
+          "description": "Year scope: keys YYYY-MM. Life scope: keys YYYY.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "dm": { "type": "integer", "minimum": 0 },
+              "private": { "type": "integer", "minimum": 0 },
+              "public": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "top_by_type": {
+          "type": "object",
+          "description": "Top 5 rooms of each room type; percentage is of all messages sent.",
+          "additionalProperties": false,
+          "properties": {
+            "dm": { "$ref": "#/$defs/room_entries" },
+            "private": { "$ref": "#/$defs/room_entries" },
+            "public": { "$ref": "#/$defs/room_entries" }
+          }
         }
       }
     },
@@ -223,6 +300,14 @@
               "permalink": { "type": "string", "format": "uri" },
               "reaction_count": { "type": "integer", "minimum": 0 }
             }
+          }
+        },
+        "given_top_by_period": {
+          "type": "object",
+          "description": "Emoji to period (YYYY-MM for year scope, YYYY for life scope) to reactions given.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": { "type": "integer", "minimum": 0 }
           }
         }
       }
@@ -290,12 +375,196 @@
         "edits": { "type": "integer", "minimum": 0 },
         "images_sent": { "type": "integer", "minimum": 0 },
         "videos_sent": { "type": "integer", "minimum": 0 },
-        "audio_sent": { "type": "integer", "minimum": 0 },
+        "audio_sent": { "type": "integer", "minimum": 0, "description": "Audio messages other than voice messages." },
+        "text_sent": { "type": "integer", "minimum": 0 },
+        "voice_sent": { "type": "integer", "minimum": 0 },
+        "stickers_sent": { "type": "integer", "minimum": 0 },
+        "polls_started": { "type": "integer", "minimum": 0 },
+        "locations_sent": { "type": "integer", "minimum": 0 },
+        "unopened_rooms": { "type": "integer", "minimum": 0 },
         "files_sent": { "type": "integer", "minimum": 0 },
         "reactions_given": { "type": "integer", "minimum": 0 },
         "favorite_reaction": { "type": "string" },
         "lurking_rooms": { "type": "integer", "minimum": 0 },
-        "encrypted_share": { "type": "number", "minimum": 0, "maximum": 1 }
+        "encrypted_share": { "type": "number", "minimum": 0, "maximum": 1 },
+        "encrypted_by_period": {
+          "type": "object",
+          "description": "Period (YYYY-MM for year scope, YYYY for life scope) to encrypted messages sent.",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "messages_removed": {
+          "type": "object",
+          "required": ["own", "others"],
+          "additionalProperties": false,
+          "properties": {
+            "own": { "type": "integer", "minimum": 0 },
+            "others": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+
+    "calls": {
+      "type": "object",
+      "required": ["total", "minutes"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "minutes": { "type": "integer", "minimum": 0 },
+        "legacy": {
+          "type": "object",
+          "required": ["calls", "minutes"],
+          "additionalProperties": false,
+          "properties": {
+            "calls": { "type": "integer", "minimum": 0 },
+            "minutes": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "element_call": {
+          "type": "object",
+          "required": ["calls", "minutes"],
+          "additionalProperties": false,
+          "properties": {
+            "calls": { "type": "integer", "minimum": 0 },
+            "minutes": { "type": "integer", "minimum": 0 },
+            "dm": { "type": "integer", "minimum": 0 },
+            "group": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "jitsi_started": { "type": "integer", "minimum": 0 },
+        "longest_minutes": { "type": "integer", "minimum": 0, "description": "Longest single call, whole minutes." },
+        "minutes_by_bucket": {
+          "type": "object",
+          "description": "Minutes of calls by the bucket they started in: ISO week YYYY-Www (year), YYYY-MM-DD (month, week), HH (day), YYYY-MM (life); local time.",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "by_period": {
+          "type": "object",
+          "description": "Period (YYYY-MM for year scope, YYYY for life scope) in which calls started.",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["count", "minutes"],
+            "additionalProperties": false,
+            "properties": {
+              "count": { "type": "integer", "minimum": 0 },
+              "minutes": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+
+    "federation": {
+      "type": "object",
+      "required": ["people", "servers", "own_server_people", "top_servers"],
+      "additionalProperties": false,
+      "properties": {
+        "people": { "$ref": "#/$defs/start_end" },
+        "servers": { "$ref": "#/$defs/start_end" },
+        "own_server_people": { "type": "integer", "minimum": 0 },
+        "top_servers": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "object",
+            "required": ["server", "people", "messages_received"],
+            "additionalProperties": false,
+            "properties": {
+              "server": { "type": "string" },
+              "people": { "type": "integer", "minimum": 0 },
+              "messages_received": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "people_wrote": { "type": "integer", "minimum": 0 },
+        "reach": {
+          "type": "object",
+          "required": ["people", "servers", "own_server_people"],
+          "additionalProperties": false,
+          "properties": {
+            "people": { "type": "integer", "minimum": 0 },
+            "servers": { "type": "integer", "minimum": 0 },
+            "own_server_people": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "people_by_period": {
+          "type": "object",
+          "description": "Period (YYYY-MM for year scope, YYYY for life scope) to connected people at the period's end.",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "servers_by_period": {
+          "type": "object",
+          "description": "Period to servers of the connected people at the period's end.",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "people_wrote_by_period": {
+          "type": "object",
+          "description": "Period to people who wrote so far (running total).",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "reach_by_period": {
+          "type": "object",
+          "description": "Period to people and servers reached so far (running totals).",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["people", "servers"],
+            "additionalProperties": false,
+            "properties": {
+              "people": { "type": "integer", "minimum": 0 },
+              "servers": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "approximate_rooms": { "type": "integer", "minimum": 0 }
+      }
+    },
+
+    "room_versions": {
+      "type": "object",
+      "description": "Room version to joined rooms.",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+
+    "spaces": {
+      "type": "object",
+      "required": ["total"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "integer", "minimum": 0, "description": "Spaces you're in, sub-spaces included." },
+        "depth": { "type": "integer", "minimum": 0, "description": "Levels deep, top level = 1." },
+        "rooms": { "type": "integer", "minimum": 0, "description": "Joined rooms, spaces excluded." },
+        "rooms_in_space": { "type": "integer", "minimum": 0 },
+        "rooms_in_several": { "type": "integer", "minimum": 0 },
+        "messages_in_space": { "type": "integer", "minimum": 0 },
+        "joined": { "type": "integer", "minimum": 0, "description": "Spaces joined in the window; absent for life." },
+        "joined_months": {
+          "type": "array",
+          "description": "Sorted by month then name.",
+          "items": {
+            "type": "object",
+            "required": ["month", "name"],
+            "additionalProperties": false,
+            "properties": {
+              "month": { "type": "string", "pattern": "^\\d{4}-\\d{2}$" },
+              "name": { "type": "string" }
+            }
+          }
+        },
+        "by_period": {
+          "type": "object",
+          "description": "Spaces you're in at the end of each period (YYYY-MM for year scope, YYYY for life scope).",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        },
+        "tree": {
+          "type": "array",
+          "description": "Anonymous card layout, at most 3 levels.",
+          "items": { "$ref": "#/$defs/space_node" }
+        },
+        "top": {
+          "type": "array",
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/space_entry" }
+        }
       }
     }
   }

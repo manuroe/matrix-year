@@ -8,6 +8,7 @@
 ### 📊 Summary
 - 💬 **Messages sent:** 4,832
 - 🔥 **Active days:** 220
+- 🔒 **UTDs:** 17 events could not be decrypted (unable-to-decrypt)
 - 👥 **DM rooms:** 5
 - 🌐 **Public rooms:** 4
 - 🔒 **Private rooms:** 3
@@ -82,7 +83,7 @@ You made people smile with **1,120** reactions on your messages!
 #### 📅 By weekday
 | Mon | Tue | Wed | Thu | Fri | Sat | Sun |
 | --- | --- | --- | --- | --- | --- | --- |
-| 620 | 700 | 690 | 810 | 650 | 400 | 362 |
+| 780 | 790 | 800 | 810 | 782 | 480 | 390 |
 
 #### 🕐 By hour (local time)
 | 00 | 01 | 02 | 03 | 04 | 05 | 06 | 07 | 08 | 09 | 10 | 11 |
@@ -110,6 +111,35 @@ Your most threaded rooms:
 | 4 | [Family](https://matrix.to/#/!ghi789:example.org) | 12 |
 | 5 | [Bob](https://matrix.to/#/!mno345:example.org) | 5 |
 
+### 📞 Calls
+- 📞 **Calls:** 14 calls · 6 h 20 min
+- 🎥 **Element Call:** 9 calls · 4 h 20 min (5 DM, 4 group)
+- ☎️ **Legacy calls:** 4 calls · 2 h
+- 🎦 **Jitsi started:** 1
+- ⏱️ **Average call:** 29 min
+- 🏁 **Longest call:** 45 min
+
+### 🗂️ Spaces
+- 🗂️ **Spaces:** 7 · 3 levels deep
+- 🏠 **Rooms in a space:** 9 of 27 (33%)
+- 🧍 **On their own:** 18
+- 🔀 **In several spaces:** 1
+- 💬 **Messages in a space:** 41%
+- 🚪 **Joined this period:** 2
+- **Open Source Club:** 5 rooms · 1,204 messages
+  - **↳ Dev:** 3 rooms · 980 messages
+- **Family:** 2 rooms · 640 messages
+- **FOSDEM:** 3 rooms · 118 messages
+  - **↳ Stands:** 2 rooms · 40 messages
+- **Book club:** 0 rooms · 0 messages
+
+### 🌐 Federation
+- **People in your rooms:** 1,412 people on 58 servers
+- **Outside your server:** 62%
+- **Your messages reached:** 1,240 people on 51 servers
+- **People who wrote:** 312
+- **Top servers:** matrix.org (579), example.org (537), mozilla.org (61), kde.org (44), fosdem.org (31), tchncs.de (27), envs.net (19), nixos.dev (15), gnome.org (12), beeper.com (9)
+
 ### 🎪 Fun Facts
 - 🔥 **Longest streak:** 15 days
 - 🏝️ **Longest break:** 9 days
@@ -120,12 +150,18 @@ Your most threaded rooms:
 - 📏 **Average message:** 58 characters
 - ↩️ **Replies:** 812 sent
 - ✏️ **Edits:** 386 made
+- 💬 **Text messages:** 4,714 sent
 - 🖼️ **Images:** 64 sent
 - 🎬 **Videos:** 5 sent
 - 🎙️ **Audio:** 12 sent
+- 🎤 **Voice messages:** 9 sent
+- 🏷️ **Stickers:** 14 sent
+- 📊 **Polls:** 2 started
+- 📍 **Locations:** 1 sent
 - 📎 **Files:** 20 sent
 - 😊 **Reactions given:** 430 sent
 - 💖 **Favorite reaction:** 👍
 - 👀 **Rooms you only read:** 15
+- 📪 **Rooms never opened:** 6
 - 🔐 **Encrypted messages:** 68%
 

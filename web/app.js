@@ -305,16 +305,18 @@ $("crawl").addEventListener("submit", (ev) => {
     try {
       let skipped = 0;
       const stats = await session.crawl(scope, (progress) => {
-        status("");
-        $("crawl-count").textContent = `${progress.done} of ${progress.total} rooms`;
-        $("crawl-bar").max = Math.max(progress.total, 1);
-        $("crawl-bar").value = progress.done;
+        status(progress.phase ?? "");
+        // While member lists are read, the bar counts them instead of the rooms crawl.
+        const [done, total] = progress.members ?? [progress.done, progress.total];
+        $("crawl-count").textContent = `${done} of ${total} rooms`;
+        $("crawl-bar").max = Math.max(total, 1);
+        $("crawl-bar").value = done;
         skipped = progress.skipped;
         rooms.update(progress);
       }, skip);
       const note = skipped ? `${skipped} room${skipped > 1 ? "s" : ""} skipped` : "";
       showReport(stats, note);
-      status(`✓ Scanned ${scope}${note && ` · ${note}`}`);
+      status(`✓ Scanned ${scope}${note && ` - ${note}`}`);
     } finally {
       clearInterval(timer);
     }
@@ -343,8 +345,9 @@ function roomList(skip) {
       if (!row) rows.set(room.id, (row = { since: now }));
       if (now - row.since < SHOW_AFTER_MS) continue;
       row.li ??= $("room-log").appendChild(roomRow(room.id, skip));
-      fillRoom(row.li, room, last.window_start);
-      row.li.querySelector("button").hidden = now - row.since < SKIP_AFTER_MS;
+      fillRoom(row.li, room, last.window_start, !!last.members);
+      // A member list is one request: nothing to skip.
+      row.li.querySelector("button").hidden = !!last.members || now - row.since < SKIP_AFTER_MS;
     }
     $("room-failed").replaceChildren(
       ...last.failed.map((text) => {
@@ -378,10 +381,14 @@ function roomRow(id, skip) {
   li.append(document.createElement("span"), reached, button, document.createElement("progress"));
   return li;
 }
-function fillRoom(li, { name, oldest_ts, newest_ts, events }, start) {
+function fillRoom(li, { name, oldest_ts, newest_ts, events }, start, members) {
   const [label, reached, , bar] = li.children;
   label.textContent = name;
-  reached.textContent = oldest_ts ? `${events} events · back to ${day(oldest_ts)}` : "starting…";
+  reached.textContent = members
+    ? "reading member list…"
+    : oldest_ts
+      ? `${events} events - back to ${day(oldest_ts)}`
+      : "starting…";
   bar.hidden = !(start != null && oldest_ts && newest_ts > start);
   if (bar.hidden) return;
   bar.max = newest_ts - start;

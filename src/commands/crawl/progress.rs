@@ -143,6 +143,50 @@ impl CrawlProgress {
     }
 }
 
+/// A bar for a step over rooms outside the room crawl, like
+/// `Reading room members 120/450`: drawn from the first `set` on; on a
+/// non-TTY, one line instead.
+pub struct StepBar {
+    msg: &'static str,
+    bar: std::sync::OnceLock<ProgressBar>,
+}
+
+impl StepBar {
+    pub fn new(msg: &'static str) -> Self {
+        StepBar {
+            msg,
+            bar: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// Shows `done` of `total` rooms.
+    pub fn set(&self, done: usize, total: usize) {
+        let bar = self.bar.get_or_init(|| {
+            if !std::io::stderr().is_terminal() {
+                eprintln!("{} ({total} rooms)…", self.msg);
+                return ProgressBar::hidden();
+            }
+            let bar = ProgressBar::new(total as u64);
+            if let Ok(style) =
+                ProgressStyle::with_template("[{bar:40.cyan/blue}] {msg} {pos}/{len}")
+            {
+                bar.set_style(style.progress_chars("█▓░"));
+            }
+            bar.set_message(self.msg);
+            bar
+        });
+        bar.set_length(total as u64);
+        bar.set_position(done as u64);
+    }
+
+    /// Hides the bar.
+    pub fn finish(&self) {
+        if let Some(bar) = self.bar.get() {
+            bar.finish_and_clear();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

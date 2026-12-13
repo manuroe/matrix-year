@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "scope": { "type": "day", "key": "2026-03-15" },
   "generated_at": "2026-03-16",
   "account": {
@@ -35,7 +35,15 @@
     "top": [
       { "name": "Friends", "messages": 22, "percentage": 37.9, "permalink": "https://matrix.to/#/!abc123:example.org" },
       { "name": "Family", "messages": 18, "percentage": 31.0, "permalink": "https://matrix.to/#/!ghi789:example.org" }
-    ]
+    ],
+    "top_by_type": {
+      "dm": [
+        { "name": "Friends", "messages": 22, "percentage": 37.9, "permalink": "https://matrix.to/#/!abc123:example.org" }
+      ],
+      "private": [
+        { "name": "Family", "messages": 18, "percentage": 31.0, "permalink": "https://matrix.to/#/!ghi789:example.org" }
+      ]
+    }
   },
   "reactions": {
     "total": 10,
@@ -83,6 +91,22 @@
     "reactions_given": 9,
     "favorite_reaction": "😂",
     "lurking_rooms": 24,
-    "encrypted_share": 0.69
-  }
+    "encrypted_share": 0.69,
+    "messages_removed": { "own": 1, "others": 0 }
+  },
+  "federation": {
+    "people": { "start": 1160, "end": 1161 },
+    "servers": { "start": 47, "end": 47 },
+    "own_server_people": 510,
+    "top_servers": [
+      {"server": "matrix.org", "people": 556, "messages_received": 9},
+      {"server": "example.org", "people": 510, "messages_received": 7},
+      {"server": "mozilla.org", "people": 58, "messages_received": 1}
+    ],
+    "people_wrote": 6,
+    "reach": { "people": 84, "servers": 10, "own_server_people": 40 }
+  },
+  "room_versions": { "10": 8, "11": 3, "9": 1 },
+  "calls": {"total": 1, "minutes": 20, "element_call": {"calls": 1, "minutes": 20, "dm": 1}, "longest_minutes": 20, "minutes_by_bucket": {"14": 20}},
+  "spaces": {"total": 2, "depth": 2, "rooms": 27, "rooms_in_space": 3, "messages_in_space": 8, "joined": 0, "tree": [{"rooms": 2, "subs": [{"rooms": 1}]}], "top": [{"name": "Open Source Club", "rooms": 3, "messages": 8, "subs": [{"name": "Dev", "rooms": 1, "messages": 3}]}]}
 }

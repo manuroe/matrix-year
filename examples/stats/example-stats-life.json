@@ -1,5 +1,5 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "scope": { "type": "life", "key": "life", "label": "Life-to-date" },
   "generated_at": "2026-12-24",
   "account": {
@@ -82,7 +82,30 @@
       { "name": "Project X", "messages": 3600, "percentage": 14.5, "permalink": "https://matrix.to/#/!jkl012:example.org" },
       { "name": "Family", "messages": 3200, "percentage": 12.9, "permalink": "https://matrix.to/#/!ghi789:example.org" },
       { "name": "Community", "messages": 2800, "percentage": 11.3, "permalink": "https://matrix.to/#/!comm:example.org" }
-    ]
+    ],
+    "messages_by_room_type_by_period": {
+      "2020": { "dm": 456, "private": 394, "public": 261 },
+      "2021": { "dm": 1216, "private": 1049, "public": 696 },
+      "2022": { "dm": 1558, "private": 1345, "public": 891 },
+      "2023": { "dm": 1977, "private": 1705, "public": 1130 },
+      "2024": { "dm": 1825, "private": 1574, "public": 1043 },
+      "2025": { "dm": 1749, "private": 1509, "public": 1000 },
+      "2026": { "dm": 1419, "private": 1224, "public": 811 }
+    },
+    "top_by_type": {
+      "dm": [
+        { "name": "Friends", "messages": 4200, "percentage": 16.9, "permalink": "https://matrix.to/#/!abc123:example.org" },
+        { "name": "Bob", "messages": 2100, "percentage": 8.5, "permalink": "https://matrix.to/#/!mno345:example.org" }
+      ],
+      "private": [
+        { "name": "Project X", "messages": 3600, "percentage": 14.5, "permalink": "https://matrix.to/#/!jkl012:example.org" },
+        { "name": "Family", "messages": 3200, "percentage": 12.9, "permalink": "https://matrix.to/#/!ghi789:example.org" }
+      ],
+      "public": [
+        { "name": "Community", "messages": 2800, "percentage": 11.3, "permalink": "https://matrix.to/#/!comm:example.org" },
+        { "name": "Open Source", "messages": 1500, "percentage": 6.0, "permalink": "https://matrix.to/#/!oss:example.org" }
+      ]
+    }
   },
   "reactions": {
     "total": 8120,
@@ -96,7 +119,12 @@
     "top_messages": [
       { "permalink": "https://matrix.to/#/!abc:example.org/$event777", "reaction_count": 180 },
       { "permalink": "https://matrix.to/#/!abc:example.org/$event778", "reaction_count": 162 }
-    ]
+    ],
+    "given_top_by_period": {
+      "😂": { "2020": 120, "2021": 260, "2022": 300, "2023": 310, "2024": 250, "2025": 180, "2026": 120 },
+      "👍": { "2020": 30, "2021": 90, "2022": 150, "2023": 210, "2024": 290, "2025": 380, "2026": 420 },
+      "❤️": { "2020": 60, "2021": 150, "2022": 210, "2023": 280, "2024": 340, "2025": 400, "2026": 380 }
+    }
   },
   "created_rooms": {
     "total": 8,
@@ -154,6 +182,78 @@
     "reactions_given": 5120,
     "favorite_reaction": "❤️",
     "lurking_rooms": 22,
-    "encrypted_share": 0.74
+    "encrypted_share": 0.74,
+    "encrypted_by_period": { "2020": 888, "2021": 2368, "2022": 3034, "2023": 3848, "2024": 3552, "2025": 3404, "2026": 2762 },
+    "messages_removed": { "own": 64, "others": 11 }
+  },
+  "calls": {
+    "total": 41,
+    "minutes": 1100,
+    "longest_minutes": 90,
+    "minutes_by_bucket": {"2021-03": 100, "2021-09": 60, "2022-02": 90, "2022-10": 100, "2023-05": 120, "2023-11": 100, "2024-04": 130, "2024-12": 100, "2025-06": 80, "2025-10": 100, "2026-03": 45, "2026-10": 75},
+    "by_period": {
+      "2021": { "count": 6, "minutes": 160 },
+      "2022": { "count": 7, "minutes": 190 },
+      "2023": { "count": 8, "minutes": 220 },
+      "2024": { "count": 8, "minutes": 230 },
+      "2025": { "count": 7, "minutes": 180 },
+      "2026": { "count": 5, "minutes": 120 }
+    }
+  },
+  "federation": {
+    "people": { "end": 2860 },
+    "servers": { "end": 142 },
+    "own_server_people": 1105,
+    "top_servers": [
+      { "server": "matrix.org", "people": 1190, "messages_received": 9240 },
+      { "server": "example.org", "people": 1105, "messages_received": 8120 },
+      { "server": "mozilla.org", "people": 118, "messages_received": 1020 },
+      { "server": "kde.org", "people": 87, "messages_received": 410 },
+      { "server": "fosdem.org", "people": 63, "messages_received": 96 },
+      { "server": "tchncs.de", "people": 52, "messages_received": 530 },
+      { "server": "envs.net", "people": 36, "messages_received": 210 },
+      { "server": "nixos.dev", "people": 29, "messages_received": 44 },
+      { "server": "gnome.org", "people": 22, "messages_received": 180 },
+      { "server": "beeper.com", "people": 17, "messages_received": 260 }
+    ],
+    "people_wrote": 640,
+    "reach": { "people": 2410, "servers": 118, "own_server_people": 930 },
+    "people_by_period": { "2020": 410, "2021": 980, "2022": 1520, "2023": 2040, "2024": 2390, "2025": 2640, "2026": 2860 },
+    "servers_by_period": { "2020": 31, "2021": 58, "2022": 83, "2023": 108, "2024": 124, "2025": 135, "2026": 142 },
+    "people_wrote_by_period": { "2020": 70, "2021": 190, "2022": 330, "2023": 460, "2024": 550, "2025": 610, "2026": 640 },
+    "reach_by_period": {
+      "2020": { "people": 300, "servers": 24 },
+      "2021": { "people": 790, "servers": 47 },
+      "2022": { "people": 1280, "servers": 71 },
+      "2023": { "people": 1790, "servers": 94 },
+      "2024": { "people": 2090, "servers": 108 },
+      "2025": { "people": 2300, "servers": 114 },
+      "2026": { "people": 2410, "servers": 118 }
+    },
+    "approximate_rooms": 9
+  },
+  "room_versions": { "10": 21, "11": 9, "9": 6, "6": 4, "1": 3 },
+  "spaces": {
+    "total": 7,
+    "depth": 2,
+    "rooms": 42,
+    "rooms_in_space": 12,
+    "rooms_in_several": 1,
+    "messages_in_space": 10080,
+    "by_period": { "2021": 3, "2022": 4, "2023": 5, "2024": 6, "2025": 6, "2026": 7 },
+    "tree": [
+      { "rooms": 3, "subs": [ { "rooms": 2 } ] },
+      { "rooms": 2, "subs": [ { "rooms": 1 } ] },
+      { "rooms": 2 },
+      { "rooms": 1 },
+      { "rooms": 1 }
+    ],
+    "top": [
+      { "name": "Open Source Club", "rooms": 5, "messages": 6100, "subs": [ { "name": "Dev", "rooms": 2, "messages": 2400 } ] },
+      { "name": "Family", "rooms": 2, "messages": 3280 },
+      { "name": "FOSDEM", "rooms": 3, "messages": 540, "subs": [ { "name": "Stands", "rooms": 1, "messages": 200 } ] },
+      { "name": "Book club", "rooms": 1, "messages": 120 },
+      { "name": "Chess", "rooms": 1, "messages": 40 }
+    ]
   }
 }

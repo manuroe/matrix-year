@@ -11,9 +11,11 @@
 /// - **pagination**: Event backward pagination and aggregation
 /// - **progress**: Progress reporting and UI
 /// - **room_cache**: Per-room aggregates of a window, kept between crawls
+/// - **members**: Member snapshots and room versions
+/// - **spaces**: Joined spaces and when the account joined them
 ///
 /// The web app (web/) shares the room-level crawl (`discovery`, `crawl_room`,
-/// `room_cache`, `stats_builder`); the account loop, `db`, `decision` and
+/// `room_cache`, `members`, `spaces`, `stats_builder`); the account loop, `db`, `decision` and
 /// `progress` are CLI only.
 #[cfg(not(target_family = "wasm"))]
 use anyhow::Context;
@@ -47,7 +49,11 @@ pub mod discovery;
 #[cfg(not(target_family = "wasm"))]
 use discovery::{fetch_room_list_via_sliding_sync, setup_account};
 
+mod calls;
+mod federation;
+pub mod members;
 mod pagination;
+pub mod spaces;
 
 #[cfg(not(target_family = "wasm"))]
 pub mod progress;
@@ -57,7 +63,7 @@ use room_cache::RoomCache;
 
 pub mod stats_builder;
 #[cfg(not(target_family = "wasm"))]
-use progress::CrawlProgress;
+use progress::{CrawlProgress, StepBar};
 
 /// Maximum number of rooms to crawl concurrently.
 /// Balances throughput against server load.
@@ -150,20 +156,14 @@ async fn crawl_account(
         })
         .collect();
 
-    // Spaces hold no conversation: skip them like discovery does.
+    // Spaces hold no conversation: never crawled as rooms (`spaces` reads them).
     let joined_rooms: Vec<_> = client
         .joined_rooms()
         .into_iter()
         .filter(|room| !room.is_space())
         .collect();
 
-    let rooms_to_crawl = select_rooms_to_crawl(
-        &joined_rooms,
-        &db,
-        window_start_ts,
-        Some(window_end_ts),
-        &latest_events,
-    );
+    let rooms_to_crawl = select_rooms_to_crawl(&joined_rooms, &db, window_start_ts, &latest_events);
 
     // Record virgin rooms that are outside the window so we don't re-check them
     record_skipped_virgin_rooms(&db, &joined_rooms, &rooms_to_crawl, &latest_events)
@@ -174,6 +174,18 @@ async fn crawl_account(
         joined_rooms.len(),
         rooms_to_crawl.len()
     );
+
+    // Member lists not stored yet, before messages: every room on a first crawl.
+    let members_bar = StepBar::new("Reading room members");
+    members::fetch_missing(
+        &client,
+        &cache,
+        &joined_rooms,
+        &latest_events,
+        |done, total, _| members_bar.set(done, total),
+    )
+    .await;
+    members_bar.finish();
 
     // 4) Crawl rooms (parallel pagination, sequential DB updates)
     let total_rooms = rooms_to_crawl.len();
@@ -202,6 +214,37 @@ async fn crawl_account(
         success_count, with_yours, errors
     );
 
+    eprintln!("Reading spaces…");
+    let spaces = spaces::load_spaces(
+        &client,
+        &cache,
+        &latest_events,
+        window_start_ts,
+        window_end_ts,
+        account_id,
+    )
+    .await;
+
+    // The rest of the member lists, on a bar of its own: lists this crawl's
+    // events could not update are read again.
+    let members_bar = StepBar::new("Reading room members");
+    let crawled: HashMap<_, _> = room_stats_inputs
+        .iter()
+        .map(|input| (input.room_id.clone(), &input.stats))
+        .collect();
+    let mut network = members::load_network(
+        &client,
+        &cache,
+        &joined_rooms,
+        &latest_events,
+        &crawled,
+        window_start_ts,
+        |done, total, _| members_bar.set(done, total),
+    )
+    .await;
+    members_bar.finish();
+    network.spaces = spaces;
+
     // 5) Build account-level stats from room statistics
     // Note: Account profile fetch is not available in current SDK; passing None for now
     let stats = stats_builder::build_stats(
@@ -211,6 +254,7 @@ async fn crawl_account(
         None,
         window_scope,
         joined_rooms.len(),
+        &network,
     )
     .context("Failed to build account stats")?;
 
@@ -274,6 +318,7 @@ async fn crawl_rooms_parallel(
             read,
             detailed: detailed_stats,
             room_type,
+            opened,
         } = crawl;
 
         match read {
@@ -288,6 +333,7 @@ async fn crawl_rooms_parallel(
                         room_name: Some(room_name),
                         room_type,
                         stats: detailed,
+                        opened,
                     });
                 }
             }
@@ -320,6 +366,7 @@ async fn crawl_rooms_parallel(
                             room_name: Some(stats.room_name),
                             room_type,
                             stats: detailed,
+                            opened,
                         });
                     }
                 }
@@ -399,6 +446,11 @@ pub struct RoomCrawl {
     pub read: Result<Option<RoomCrawlStats>>,
     pub detailed: Option<types::DetailedPaginationStats>,
     pub room_type: Option<RoomType>,
+    /// For a silent room (the user posted nothing, others did) of a window
+    /// that includes today: whether the user opened it since the first
+    /// message from others (`opened_since`). `None` otherwise. Never cached:
+    /// receipts and markers move without a timeline event.
+    pub opened: Option<bool>,
 }
 
 /// Crawls one room for the window: takes its aggregates from the room cache
@@ -423,12 +475,152 @@ pub async fn crawl_room<F>(
 where
     F: Fn(&str, Option<i64>, Option<i64>, usize),
 {
+    let mut crawl = crawl_room_aggregates(
+        room,
+        cache,
+        latest_event_id,
+        window_start_ts,
+        window_end_ts,
+        user_id,
+        room_name,
+        progress_callback,
+        skip_requested,
+    )
+    .await;
+    // Receipts and markers are read from the store each time, cached or not.
+    // A room skipped before it was fully read has a partial oldest message.
+    let skipped = matches!(&crawl.read, Ok(Some(read)) if read.skipped);
+    if let (Some(detailed), false) = (&crawl.detailed, skipped) {
+        let now = chrono::Utc::now().timestamp_millis();
+        if let (Some(since), Ok(user_id)) = (
+            since_ts(detailed, window_end_ts, now),
+            matrix_sdk::ruma::UserId::parse(user_id),
+        ) {
+            crawl.opened = opened_since(room, &user_id, since).await;
+        }
+    }
+    crawl
+}
+
+/// The timestamp (ms) a silent room's opening is measured from, when the
+/// window includes `now`: its oldest in-window message from others. `None`
+/// for a past window, a room the user posted in, or one without messages
+/// from others.
+fn since_ts(
+    detailed: &types::DetailedPaginationStats,
+    window_end_ts: i64,
+    now: i64,
+) -> Option<i64> {
+    if window_end_ts < now || detailed.user_events > 0 || detailed.other_messages == 0 {
+        return None;
+    }
+    detailed.first_other_message_ts
+}
+
+/// Whether the user opened the room at or after `since_ts` (ms): one of their
+/// read receipts (public or private, unthreaded or main thread) is that
+/// recent, or the event their `m.fully_read` marker points to is. The marker
+/// has no timestamp: the event is looked up in the local event cache only,
+/// never fetched; an absent marker or unknown event counts as not opened.
+/// `None` when a store lookup failed: the answer is unknown, never "not
+/// opened". Receipts reach the store through the sliding sync receipts
+/// extension (`discovery`). Read-only.
+pub async fn opened_since(
+    room: &matrix_sdk::Room,
+    user_id: &matrix_sdk::ruma::UserId,
+    since_ts: i64,
+) -> Option<bool> {
+    use matrix_sdk::ruma::events::fully_read::FullyReadEventContent;
+    use matrix_sdk::ruma::events::receipt::{ReceiptThread, ReceiptType};
+
+    let mut failed = false;
+    for ty in [ReceiptType::Read, ReceiptType::ReadPrivate] {
+        for thread in [ReceiptThread::Unthreaded, ReceiptThread::Main] {
+            match room.load_user_receipt(ty.clone(), &thread, user_id).await {
+                Ok(Some((_, receipt)))
+                    if receipt.ts.is_some_and(|t| i64::from(t.get()) >= since_ts) =>
+                {
+                    return Some(true)
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    failed = true;
+                    tracing::warn!("Receipt read failed for {}: {:#}", room.room_id(), e);
+                }
+            }
+        }
+    }
+
+    let marker = match room.account_data_static::<FullyReadEventContent>().await {
+        Ok(Some(raw)) => match raw.deserialize() {
+            Ok(marker) => Some(marker),
+            Err(e) => {
+                failed = true;
+                tracing::warn!("Read marker invalid for {}: {:#}", room.room_id(), e);
+                None
+            }
+        },
+        Ok(None) => None,
+        Err(e) => {
+            failed = true;
+            tracing::warn!("Read marker read failed for {}: {:#}", room.room_id(), e);
+            None
+        }
+    };
+    if let Some(marker) = marker {
+        match pagination::setup_event_cache(room).await {
+            Ok((event_cache, _drop_handles)) => {
+                match event_cache.find_event(&marker.content.event_id).await {
+                    Ok(Some(event)) => {
+                        if event
+                            .timestamp()
+                            .is_some_and(|t| i64::from(t.get()) >= since_ts)
+                        {
+                            return Some(true);
+                        }
+                    }
+                    Ok(None) => {}
+                    Err(e) => {
+                        failed = true;
+                        tracing::warn!(
+                            "Read marker event lookup failed for {}: {:#}",
+                            room.room_id(),
+                            e
+                        );
+                    }
+                }
+            }
+            Err(e) => {
+                failed = true;
+                tracing::warn!("Event cache setup failed for {}: {:#}", room.room_id(), e);
+            }
+        }
+    }
+    (!failed).then_some(false)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn crawl_room_aggregates<F>(
+    room: &matrix_sdk::Room,
+    cache: &RoomCache,
+    latest_event_id: Option<&str>,
+    window_start_ts: Option<i64>,
+    window_end_ts: i64,
+    user_id: &str,
+    room_name: &str,
+    progress_callback: F,
+    skip_requested: impl Fn() -> bool,
+) -> RoomCrawl
+where
+    F: Fn(&str, Option<i64>, Option<i64>, usize),
+{
     if let Some(latest) = latest_event_id {
         if let Some(detailed) = cache.get(room.room_id().as_str(), latest).await {
             return RoomCrawl {
                 read: Ok(None),
                 detailed: Some(detailed),
                 room_type: classify_room_type(room).await.ok(),
+                opened: None,
             };
         }
     }
@@ -479,12 +671,14 @@ where
                     read: Ok(Some(crawl_stats)),
                     detailed: Some(detailed),
                     room_type: classify_room_type(room).await.ok(),
+                    opened: None,
                 }
             }
             Err(e) => RoomCrawl {
                 read: Err(e),
                 detailed: None,
                 room_type: None,
+                opened: None,
             },
         }
     } else {
@@ -492,6 +686,7 @@ where
             read: Err(room_event_cache_res.unwrap_err()),
             detailed: None,
             room_type: None,
+            opened: None,
         }
     }
 }
@@ -539,6 +734,30 @@ async fn classify_room_type(room: &matrix_sdk::Room) -> Result<RoomType> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn since_ts_only_for_silent_room_of_current_window() {
+        let silent = types::DetailedPaginationStats {
+            other_messages: 3,
+            first_other_message_ts: Some(500),
+            ..Default::default()
+        };
+        assert_eq!(since_ts(&silent, 2_000, 1_000), Some(500), "current window");
+        assert_eq!(since_ts(&silent, 900, 1_000), None, "past window");
+        let active = types::DetailedPaginationStats {
+            user_events: 1,
+            other_messages: 3,
+            first_other_message_ts: Some(500),
+            ..Default::default()
+        };
+        assert_eq!(since_ts(&active, 2_000, 1_000), None, "user posted");
+        let quiet = types::DetailedPaginationStats::default();
+        assert_eq!(
+            since_ts(&quiet, 2_000, 1_000),
+            None,
+            "no messages from others"
+        );
+    }
 
     #[test]
     fn skipped_room_is_not_cached() {

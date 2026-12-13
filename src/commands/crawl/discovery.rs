@@ -95,13 +95,15 @@ pub async fn fetch_room_list_via_sliding_sync(
         );
 
     use matrix_sdk::ruma::api::client::sync::sync_events::msc4186::request::{
-        AccountData, ToDevice, E2EE,
+        AccountData, Receipts, ToDevice, E2EE,
     };
     use matrix_sdk::ruma::assign;
 
     // Receive-only extensions: to-device + E2EE deliver room keys and keep this
     // device's one-time keys topped up (otherwise new messages stay undecryptable);
-    // account data delivers `m.direct`, which `Room::compute_is_dm()` needs.
+    // account data delivers `m.direct`, which `Room::compute_is_dm()` needs;
+    // receipts deliver the account's own read receipts, which `opened_since`
+    // reads (receiving them sends none).
     // This is the process's only E2EE sliding sync, as the SDK requires.
     // `share_pos()` resumes from the previous run's `pos` (in the crypto
     // store), so the server sends only what changed. Only when the state store
@@ -119,6 +121,7 @@ pub async fn fetch_room_list_via_sliding_sync(
         .with_to_device_extension(assign!(ToDevice::default(), { enabled: true }))
         .with_e2ee_extension(assign!(E2EE::default(), { enabled: true }))
         .with_account_data_extension(assign!(AccountData::default(), { enabled: Some(true) }))
+        .with_receipt_extension(assign!(Receipts::default(), { enabled: Some(true) }))
         .build()
         .await
         .anyhow()
@@ -168,11 +171,9 @@ pub async fn fetch_room_list_via_sliding_sync(
     let mut room_list = Vec::new();
 
     let event_cache = client.event_cache().context("Event cache is disabled")?;
+    // Spaces included: their latest event lets `spaces::load_spaces` take
+    // them from the room cache. Callers keep them out of the room crawl.
     for room in client.joined_rooms() {
-        // Spaces hold no conversation; crawling them only costs requests.
-        if room.is_space() {
-            continue;
-        }
         let room_id = room.room_id().to_string();
         let last_event = match event_cache.room(room.room_id()).await {
             Ok((cache, _)) => cache

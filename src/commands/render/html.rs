@@ -1,9 +1,13 @@
-use super::md::{finer, format_number, fun_facts, scope_label, scope_phrase};
+use super::md::{
+    call_facts, federation_facts, finer, format_number, fun_facts, has_received, scope_label,
+    scope_phrase, space_facts, space_top, utd_text,
+};
 use crate::stats::*;
 use anyhow::Result;
+use chrono::Datelike;
 use std::collections::HashMap;
 
-const MONTHS: [&str; 12] = [
+pub(super) const MONTHS: [&str; 12] = [
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 pub(super) const WEEKDAYS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -52,6 +56,9 @@ ul.hbars{list-style:none;margin:0;padding:0}
 .peaks span{font-size:.8rem;color:var(--muted)}
 .heat{display:grid;grid-template-columns:repeat(24,1fr);gap:2px}
 .heat i{aspect-ratio:1/1.6;border-radius:2px;background:var(--accent)}
+.cal{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:2px}
+.cal i{aspect-ratio:1;border-radius:2px;background:var(--line);opacity:.5}
+.cal i.on{background:var(--accent)}
 .heatlab{display:grid;grid-template-columns:repeat(4,1fr);font-size:.72rem;color:var(--muted);margin-top:4px}
 .emoji-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;text-align:center}
 .emoji-row div{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 4px}
@@ -123,7 +130,7 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
     if let Some(created_rooms) = stats.created_rooms.as_ref().filter(|_| full) {
         render_created_rooms(&mut out, created_rooms, &stats.scope);
     }
-    if let Some(ref reactions) = stats.reactions {
+    if let Some(reactions) = stats.reactions.as_ref().filter(|r| has_received(r, full)) {
         render_reactions(&mut out, reactions, full);
     }
     if let Some(ref activity) = stats.activity {
@@ -131,6 +138,15 @@ pub fn render(stats: &Stats, full: bool) -> Result<String> {
     }
     if let Some(ref threads) = stats.threads {
         render_threads(&mut out, threads);
+    }
+    if let Some(ref calls) = stats.calls {
+        render_calls(&mut out, calls);
+    }
+    if let Some(ref spaces) = stats.spaces {
+        render_spaces(&mut out, spaces, stats.summary.messages_sent);
+    }
+    if let Some(ref federation) = stats.federation {
+        render_federation(&mut out, federation, full);
     }
     if let Some(ref fun) = stats.fun {
         render_fun(&mut out, fun, &stats.scope.kind);
@@ -223,6 +239,9 @@ fn render_summary(out: &mut String, stats: &Stats, full: bool) {
             "<p class=\"note\">{}</p>\n",
             room_kinds.join(" · ")
         ));
+    }
+    if let Some(text) = stats.coverage.undecrypted_events.and_then(utd_text) {
+        out.push_str(&format!("<p class=\"note\">UTDs: {}</p>\n", esc(&text)));
     }
     if !matches!(stats.scope.kind, ScopeKind::Life) {
         out.push_str(&format!(
@@ -336,7 +355,7 @@ pub(super) fn busiest_hour(by_hour: &HashMap<String, i32>) -> Option<usize> {
 }
 
 /// "1 room", "12 rooms".
-fn count(n: i32, what: &str) -> String {
+pub(super) fn count(n: i32, what: &str) -> String {
     format!(
         "{} {what}{}",
         format_number(n),
@@ -562,6 +581,10 @@ fn render_activity(out: &mut String, activity: &Activity, scope: &Scope, summary
         bar_chart(out, "By weekday", &bars);
     }
 
+    if let Some(ref by_date) = activity.by_date {
+        year_calendar(out, by_date, &scope.key);
+    }
+
     if let Some(ref by_hour) = activity.by_hour {
         hour_heat_strip(out, by_hour);
     }
@@ -684,6 +707,83 @@ fn render_threads(out: &mut String, threads: &Threads) {
     out.push_str("</section>\n");
 }
 
+fn render_calls(out: &mut String, calls: &Calls) {
+    let rows = call_facts(calls);
+    if rows.is_empty() {
+        return;
+    }
+    chapter(out, "Calls");
+    out.push_str("<dl class=\"facts\">\n");
+    for (_, label, value) in rows {
+        fact(out, label, &esc(&value));
+    }
+    out.push_str("</dl>\n</section>\n");
+}
+
+fn render_spaces(out: &mut String, spaces: &Spaces, sent: i32) {
+    if spaces.total <= 0 {
+        return;
+    }
+    chapter(out, "Spaces");
+    out.push_str("<dl class=\"facts\">\n");
+    for (_, label, value) in space_facts(spaces, sent) {
+        fact(out, label, &esc(&value));
+    }
+    for (_, name, value) in space_top(spaces) {
+        fact(out, &name, &esc(&value));
+    }
+    out.push_str("</dl>\n</section>\n");
+}
+
+fn render_federation(out: &mut String, fed: &Federation, full: bool) {
+    chapter(out, "Federation");
+    out.push_str("<dl class=\"facts\">\n");
+    for (label, value) in federation_facts(fed, full) {
+        fact(out, label, &esc(&value));
+    }
+    out.push_str("</dl>\n</section>\n");
+}
+
+/// Year calendar: one column per week, Monday on top, one cell per day of the year.
+/// Days in `by_date` get an accent cell (class `on`) shaded by their share of the busiest day.
+fn year_calendar(out: &mut String, by_date: &HashMap<String, i32>, year_key: &str) {
+    let days: HashMap<chrono::NaiveDate, i32> = by_date
+        .iter()
+        .filter_map(|(d, n)| parse_date(d).map(|d| (d, *n)))
+        .collect();
+    let Some(first) = year_key
+        .parse::<i32>()
+        .ok()
+        .and_then(|y| chrono::NaiveDate::from_ymd_opt(y, 1, 1))
+        .or_else(|| days.keys().min().copied())
+    else {
+        return;
+    };
+    let max = days.values().copied().max().unwrap_or(0).max(1) as f64;
+    out.push_str(
+        "<h3>Calendar</h3>\n<div class=\"cal\" role=\"img\" aria-label=\"Messages per day\">\n",
+    );
+    let mut day = first;
+    while day.year() == first.year() {
+        // The first day sets its weekday row; the rest flow on from it.
+        let row = if day == first {
+            format!("grid-row-start:{};", day.weekday().number_from_monday())
+        } else {
+            String::new()
+        };
+        match days.get(&day) {
+            Some(n) => out.push_str(&format!(
+                "<i class=\"on\" style=\"{row}opacity:{:.2}\" title=\"{day} · {}\"></i>",
+                0.2 + 0.8 * *n as f64 / max,
+                format_number(*n)
+            )),
+            None => out.push_str(&format!("<i style=\"{row}\" title=\"{day}\"></i>")),
+        }
+        day += chrono::Duration::days(1);
+    }
+    out.push_str("\n</div>\n");
+}
+
 fn render_fun(out: &mut String, fun: &Fun, scope: &ScopeKind) {
     let facts = fun_facts(fun, scope);
     if facts.is_empty() {
@@ -748,7 +848,7 @@ fn bar_chart(out: &mut String, title: &str, bars: &[(String, i32)]) {
     out.push_str("</svg>\n");
 }
 
-fn bucket(map: &HashMap<String, i32>, key: &str) -> i32 {
+pub(super) fn bucket(map: &HashMap<String, i32>, key: &str) -> i32 {
     map.get(key).copied().unwrap_or(0)
 }
 
@@ -801,6 +901,53 @@ mod tests {
     fn example() -> Stats {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/stats/example-stats.json");
         Stats::load_from_file(&path).unwrap()
+    }
+
+    #[test]
+    fn no_reactions_chapter_when_only_given() {
+        let stats = stats_with(serde_json::json!({
+            "reactions": { "given_top_by_period": { "👍": { "2026-01": 2 } } }
+        }));
+        assert!(!render(&stats, true).unwrap().contains("<h2>Reactions</h2>"));
+    }
+
+    #[test]
+    fn html_shows_year_calendar() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/stats/example-stats.json");
+        let stats = Stats::load_from_file(&path).unwrap();
+        let by_date = stats.activity.as_ref().unwrap().by_date.as_ref().unwrap();
+        let html = render(&stats, false).unwrap();
+        assert_eq!(html.matches("<i class=\"on\"").count(), by_date.len());
+        assert_eq!(html.matches("<div class=\"cal\"").count(), 1);
+        for text in ["Calls", "Text messages", "Voice messages", "UTDs"] {
+            assert!(html.contains(text), "html lacks {text}");
+        }
+    }
+
+    #[test]
+    fn html_shows_spaces() {
+        let html = render(&example(), false).unwrap();
+        for text in [
+            "<h2>Spaces</h2>",
+            "<dt>Spaces</dt><dd>7 · 3 levels deep</dd>",
+            "<dt>Rooms in a space</dt><dd>9 of 27 (33%)</dd>",
+            "<dt>Messages in a space</dt><dd>41%</dd>",
+            "<dt>Joined this period</dt><dd>2</dd>",
+            "<dt>Open Source Club</dt><dd>5 rooms · 1,204 messages</dd>",
+            "<dt>↳ Dev</dt>",
+            "<dt>Average call</dt><dd>29 min</dd>",
+        ] {
+            assert!(html.contains(text), "html lacks {text}");
+        }
+        let stats = stats_with(serde_json::json!({
+            "spaces": { "total": 1, "depth": 1, "top": [{
+                "name": "<i>Club</i>", "rooms": 1, "messages": 2
+            }]}
+        }));
+        let html = render(&stats, false).unwrap();
+        assert!(html.contains("<dt>&lt;i&gt;Club&lt;/i&gt;</dt>"));
+        assert!(html.contains("1 level deep"));
+        assert!(!html.contains("<i>Club"));
     }
 
     #[test]
@@ -975,6 +1122,7 @@ mod tests {
             "Activity",
             "Threads",
             "Fun Facts",
+            "Federation",
         ] {
             assert!(
                 first.contains(&format!("<h2>{section}</h2>")),
@@ -999,6 +1147,7 @@ mod tests {
             "Messages by room type",
             "Most reacted messages",
             "Rooms You Created",
+            "Top servers",
         ];
         for text in extended {
             assert!(!minimal.contains(text), "minimal has {text}");
@@ -1010,6 +1159,7 @@ mod tests {
             "Top reactions",
             "By hour",
             "Fun Facts",
+            "Federation",
         ] {
             assert!(minimal.contains(core), "minimal lacks {core}");
         }
