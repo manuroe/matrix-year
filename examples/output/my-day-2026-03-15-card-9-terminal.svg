@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>MATRIX DAY 2026-03-15: $ my 2026-03-15</title>
+<defs>
+<radialGradient id="g9-terminal-0" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1150"><stop offset="0" stop-color="#2e2938"/><stop offset="1" stop-color="#2e2938" stop-opacity="0"/></radialGradient>
+<radialGradient id="g9-terminal-1" gradientUnits="userSpaceOnUse" cx="1080" cy="1920" r="1150"><stop offset="0" stop-color="#14111a"/><stop offset="1" stop-color="#14111a" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#14111a"/>
+<rect width="1080" height="1920" fill="url(#g9-terminal-0)"/>
+<rect width="1080" height="1920" fill="url(#g9-terminal-1)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX DAY 2026-03-15</text>
+<rect x="72" y="200" width="936" height="1540" rx="16" fill="#0d1210"/>
+<g font-family="ui-monospace,'SF Mono',Menlo,Consolas,monospace" fill="#c9f5dc" font-size="32">
+<text x="112" y="272" font-size="36" font-weight="700">$ my 2026-03-15</text>
+<line x1="112" y1="304" x2="968" y2="304" stroke="#3a5a48" stroke-width="2" stroke-dasharray="10 8"/>
+<text x="112" y="370">messages</text><text x="968" y="370" text-anchor="end">58</text>
+<text x="112" y="418">active rooms</text><text x="968" y="418" text-anchor="end">3</text>
+<text x="112" y="466">servers</text><text x="968" y="466" text-anchor="end">47</text>
+<text x="112" y="514">busiest hour</text><text x="968" y="514" text-anchor="end">10:00</text>
+<text x="112" y="562">encrypted</text><text x="968" y="562" text-anchor="end">69%</text>
+<text x="112" y="610">replies</text><text x="968" y="610" text-anchor="end">11</text>
+<text x="112" y="658">edits</text><text x="968" y="658" text-anchor="end">2</text>
+<text x="112" y="706">images</text><text x="968" y="706" text-anchor="end">3</text>
+<text x="112" y="754">reactions in</text><text x="968" y="754" text-anchor="end">10</text>
+<text x="112" y="802">top reaction</text><text x="968" y="802" text-anchor="end">😊</text>
+<text x="112" y="850">reactions out</text><text x="968" y="850" text-anchor="end">9</text>
+<text x="112" y="898">go-to reaction</text><text x="968" y="898" text-anchor="end">😂</text>
+<text x="112" y="946">threads started</text><text x="968" y="946" text-anchor="end">1</text>
+<text x="112" y="994">thread replies</text><text x="968" y="994" text-anchor="end">3</text>
+<text x="112" y="1042">calls</text><text x="968" y="1042" text-anchor="end">1 (20 min)</text>
+<text x="112" y="1090">silent rooms</text><text x="968" y="1090" text-anchor="end">24</text>
+<text x="112" y="1138">avg length</text><text x="968" y="1138" text-anchor="end">42 chars</text>
+<text x="112" y="1186">longest message</text><text x="968" y="1186" text-anchor="end">380 chars</text>
+<text x="112" y="1234">type</text><text x="968" y="1234" text-anchor="end">Daytime Replier</text>
+</g>
+<line x1="72" y1="1790" x2="1008" y2="1790" stroke="#fff" stroke-opacity=".16" stroke-width="2"/>
+<text x="72" y="1850" font-size="30" fill-opacity=".75">made with github.com/manuroe/matrix-year</text>
+</svg>

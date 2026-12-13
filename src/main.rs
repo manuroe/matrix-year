@@ -38,7 +38,7 @@ Examples:
     my 2026                          # Crawl + render year 2026
     my 2026 --output reports         # With custom output directory
     my 2026 --formats md,html --full # Both formats, extended stats too
-    my 2026 --formats card           # Shareable SVG card, counts only
+    my 2026 --formats card           # Nine-card SVG deck, counts only
     my crawl 2026-03 --user-id @me:example.org
     my render --stats examples/stats/example-stats.json
 
@@ -54,8 +54,9 @@ Usage:
 Options:
     --stats <path>       Path to stats JSON file (required)
     --formats <list>     Comma-separated formats: md (default), html, card
-                         (card: shareable 1080x1920 SVG with counts only,
-                         no room names or user ID)
+                         (card: nine shareable 1080x1920 SVG cards, 10 files
+                         with two alternatives for card 9; counts only,
+                         no room names, server names or user ID)
     --output <dir>       Output directory (default: current directory)
     --full               Also render extended stats: DM/public/private room
                          counts, messages by room type, most reacted
@@ -343,19 +344,35 @@ fn render_stats(
     };
 
     for format in formats {
-        let (report, extension) = match format {
-            "md" => (commands::render::md::render(stats, full)?, "md"),
-            "html" => (commands::render::html::render(stats, full)?, "html"),
-            "card" => (commands::render::card::render(stats, full)?, "svg"),
+        // (file name, content): one file per report, one per card for the deck.
+        let reports = match format {
+            "md" => vec![(
+                default_filename(stats, "md"),
+                commands::render::md::render(stats, full)?,
+            )],
+            "html" => vec![(
+                default_filename(stats, "html"),
+                commands::render::html::render(stats, full)?,
+            )],
+            "card" => {
+                let name = default_filename(stats, "svg");
+                let stem = name.trim_end_matches(".svg");
+                commands::render::card::render(stats, full)?
+                    .into_iter()
+                    .map(|card| (format!("{stem}-card-{}.svg", card.slug), card.svg))
+                    .collect()
+            }
             _ => {
                 eprintln!("⚠ Unknown format '{}', skipped", format);
                 continue;
             }
         };
-        let output_path = output_dir.join(default_filename(stats, extension));
-        std::fs::write(&output_path, report)
-            .with_context(|| format!("Failed to write report: {}", output_path.display()))?;
-        println!("📄 Report: {}", output_path.display());
+        for (name, report) in reports {
+            let output_path = output_dir.join(name);
+            std::fs::write(&output_path, report)
+                .with_context(|| format!("Failed to write report: {}", output_path.display()))?;
+            println!("📄 Report: {}", output_path.display());
+        }
     }
 
     Ok(())
@@ -392,5 +409,35 @@ mod tests {
             cli.command,
             Some(Commands::Render { full: true, .. })
         ));
+    }
+
+    #[test]
+    fn card_format_writes_one_file_per_card() {
+        let stats = stats::Stats::load_from_file(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/stats/example-stats.json"),
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        render_stats(&stats, dir.path(), "card", false).unwrap();
+        let mut names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "my-year-2026-card-1-what.svg",
+                "my-year-2026-card-2-when.svg",
+                "my-year-2026-card-3-who.svg",
+                "my-year-2026-card-4-how.svg",
+                "my-year-2026-card-5-with-whom.svg",
+                "my-year-2026-card-6-calls.svg",
+                "my-year-2026-card-7-spaces.svg",
+                "my-year-2026-card-8-where.svg",
+                "my-year-2026-card-9-poster.svg",
+                "my-year-2026-card-9-terminal.svg",
+            ]
+        );
     }
 }

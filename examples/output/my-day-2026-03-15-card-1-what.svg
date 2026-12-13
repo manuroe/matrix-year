@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920" role="img" font-family="system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',sans-serif" fill="#fff">
+<title>MATRIX DAY 2026-03-15: My day, wrapped.</title>
+<defs>
+<radialGradient id="g1-what-0" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1150"><stop offset="0" stop-color="#7b2ff7"/><stop offset="1" stop-color="#7b2ff7" stop-opacity="0"/></radialGradient>
+<radialGradient id="g1-what-1" gradientUnits="userSpaceOnUse" cx="1080" cy="1920" r="1150"><stop offset="0" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ff9a3c" stop-opacity="0"/></radialGradient>
+</defs>
+<rect width="1080" height="1920" fill="#2a0b45"/>
+<rect width="1080" height="1920" fill="url(#g1-what-0)"/>
+<rect width="1080" height="1920" fill="url(#g1-what-1)"/>
+<text x="72" y="150" font-size="36" font-weight="700" letter-spacing="5" fill-opacity=".85">MATRIX DAY 2026-03-15</text>
+<text font-size="108" font-weight="800" letter-spacing="-3"><tspan x="72" y="290">My day,</tspan><tspan x="72" y="400">wrapped.</tspan></text>
+<rect x="72.0" y="480" width="456.0" height="220" rx="32" fill-opacity=".1"/><text x="112.0" y="603" font-size="80" font-weight="800" text-anchor="start">58</text><text x="112.0" y="663" font-size="34" fill-opacity=".8" text-anchor="start">messages</text>
+<rect x="552.0" y="480" width="456.0" height="220" rx="32" fill-opacity=".1"/><text x="592.0" y="603" font-size="80" font-weight="800" text-anchor="start">3</text><text x="592.0" y="663" font-size="34" fill-opacity=".8" text-anchor="start">active rooms</text>
+<text x="72" y="800" font-size="40" fill-opacity=".85">What you sent</text>
+<rect x="72.0" y="840" width="216.0" height="170" rx="32" fill-opacity=".1"/><text x="180.0" y="935" font-size="54" font-weight="800" text-anchor="middle">3</text><text x="180.0" y="981" font-size="30" fill-opacity=".8" text-anchor="middle">images</text>
+<line x1="72" y1="1790" x2="1008" y2="1790" stroke="#fff" stroke-opacity=".16" stroke-width="2"/>
+<text x="72" y="1850" font-size="30" fill-opacity=".75">made with github.com/manuroe/matrix-year</text>
+</svg>

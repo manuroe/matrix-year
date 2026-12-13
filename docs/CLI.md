@@ -246,14 +246,15 @@ my render --stats <path> [--formats <list>] [--output <dir>] [--full]
 **Behavior:**
 - Loads stats from the provided file path. A stats file of another schema version is rejected: `This stats file is schema v3; this version of my reads v4. Scan the period again.` (crawl the window again to get a current one).
 - Generates reports in requested formats: `md` (Markdown) and `html` (one self-contained page laid out like an annual report: inline CSS and SVG charts, no script, no external fonts or images; follows the system light/dark setting and prints cleanly).
-- `card` writes a shareable summary card: one self-contained 1080×1920 SVG with counts only (no room names, DM partners, user ID or display name), safe to post publicly. It is the same with or without `--full`.
+- `card` writes a shareable deck of nine self-contained 1080×1920 SVG cards in pillar order: messaging (what, when, who with your persona, how, with whom), calls, community (spaces; where: the servers of the people in your rooms) and a closing card, as ten files: card 9 comes in two alternatives, `poster` and `terminal`. A card with nothing to show is left out. Counts only (no room names, DM partners, server names, user ID or display name), safe to post publicly. The deck is the same with or without `--full`.
 - Reports show calls, message types (images, videos, voice messages, files, stickers, polls, locations), UTDs (in-window events, from anyone, this device could not decrypt) and, for current windows, rooms never opened, with or without `--full`. The HTML report adds a year calendar for year windows.
-- Filenames are auto-generated based on scope from the stats file, with the format as extension (`.md`, `.html`, `.svg` for `card`):
+- Filenames are auto-generated based on scope from the stats file, with the format as extension (`.md`, `.html`); `card` appends `-card-<n>-<name>.svg` per card:
   - Year: `my-year-2026.md`
   - Month: `my-month-2026-03.md`
   - Week: `my-week-2026-W12.md`
   - Day: `my-day-2026-03-15.md`
   - Life: `my-life.md`
+  - Cards: `my-year-2026-card-1-what.svg` … `my-year-2026-card-5-with-whom.svg`, `my-year-2026-card-6-calls.svg`, `my-year-2026-card-7-spaces.svg`, `my-year-2026-card-8-where.svg`, `my-year-2026-card-9-poster.svg`, `my-year-2026-card-9-terminal.svg`
 
 **Examples:**
 
@@ -298,7 +299,7 @@ The stats file always holds everything; the mode only changes what the report sh
 - [examples/output/my-week-2026-W12.md](examples/output/my-week-2026-W12.md)
 - [examples/output/my-day-2026-03-15.md](examples/output/my-day-2026-03-15.md)
 - [examples/output/my-life.md](examples/output/my-life.md)
-- Each has an `.html` twin, e.g. [examples/output/my-year-2026.html](examples/output/my-year-2026.html), and a `.svg` card, e.g. [examples/output/my-year-2026.svg](examples/output/my-year-2026.svg)
+- Each has an `.html` twin, e.g. [examples/output/my-year-2026.html](examples/output/my-year-2026.html), and a card deck, e.g. [examples/output/my-year-2026-card-1-what.svg](examples/output/my-year-2026-card-1-what.svg)
 
 ---
 

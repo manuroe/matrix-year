@@ -155,6 +155,10 @@ progress::-moz-progress-bar { background: var(--accent); }
 }
 .menu a { background: none; border: 0; color: var(--fg); font-weight: 400; text-decoration: none; padding: 8px 12px; }
 .menu a:hover { background: var(--soft); }
+.menu button {
+  display: block; width: 100%; text-align: left; background: none; border: 0; color: inherit; font-weight: 400; padding: 8px 12px; border-radius: 8px; font-size: 14px;
+}
+.menu button:hover { background: var(--soft); }
 
 /* oauth-callback.html, in the login popup */
 .callback { max-width: 30rem; margin: 15vh auto; padding: 0 20px; text-align: center; }

@@ -60,19 +60,29 @@ fn start() {
     }));
 }
 
-/// Renders a stats JSON document as a report in `format` (`html`, `md` or
-/// `card`), with every section, as the CLI's `--full`.
+/// Renders a stats JSON document as a report in `format` (`html` or `md`),
+/// with every section, as the CLI's `--full`.
 #[wasm_bindgen]
 pub fn render_report(stats_json: &str, format: &str) -> Result<String, JsError> {
-    use my::commands::render::{card, html, md};
+    use my::commands::render::{html, md};
 
     let stats = parse(stats_json)?;
     match format {
         "html" => html::render(&stats, true),
-        "card" => card::render(&stats, true),
         _ => md::render(&stats, true),
     }
     .map_err(js_err)
+}
+
+/// Renders a stats JSON document as the share deck: JSON text
+/// `[{"slug": "1-what", "svg": "<svg ...", "alt": "..."}, ...]`.
+#[wasm_bindgen]
+pub fn render_cards(stats_json: &str) -> Result<String, JsError> {
+    let stats = parse(stats_json)?;
+    let cards = my::commands::render::card::render(&stats, true).map_err(js_err)?;
+    serde_json::to_string(&cards)
+        .context("Failed to serialize cards")
+        .map_err(js_err)
 }
 
 #[wasm_bindgen]
