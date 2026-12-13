@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light dark">
   <!-- Golden rule 6: only this site's own files; network to the homeserver only.
        form-action 'none' keeps the password out of the URL if app.js fails to load.
-       'unsafe-inline' styles: the html report (in a sandboxed srcdoc iframe, which inherits
-       this policy) carries its CSS inline. Scripts stay blocked. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self'; base-uri 'none'; form-action 'none'">
+       'unsafe-inline' styles: allowed but probably unneeded (the details fragments carry no
+       style=, app.js styles through the CSSOM). Scripts stay blocked. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>my — Matrix recap</title>
   <link rel="stylesheet" href="style.css">
@@ -104,17 +104,49 @@
     </main>
   </div>
 
-  <section id="report-view" hidden>
-    <div class="report-bar">
-      <span class="row"><button type="button" id="report-close" class="quiet">← Back</button> <strong>Report</strong> <span id="report-period"></span> <span id="report-note" class="note"></span></span>
-      <span class="row">
-        <details id="downloads" class="menu">
-          <summary>Download</summary>
-          <div><a id="dl-stats">Stats JSON</a><a id="dl-html">HTML report</a><a id="dl-md">Markdown report</a><button type="button" id="dl-cards">All cards as SVG</button></div>
-        </details>
-      </span>
-    </div>
-    <iframe id="report" sandbox title="Report"></iframe>
+  <section id="deck" hidden>
+    <header class="deckbar">
+      <button type="button" id="deck-back" class="quiet">← Back</button>
+      <h1 id="deck-period"></h1>
+      <span class="acct" id="deck-account"></span>
+      <span id="deck-notes" class="row"></span>
+      <span class="grow"></span>
+      <details id="downloads" class="menu">
+        <summary>Download</summary>
+        <div><a id="dl-stats">Stats JSON</a><a id="dl-html">HTML report</a><a id="dl-md">Markdown report</a><button type="button" id="dl-cards">All cards as PNG</button></div>
+      </details>
+    </header>
+    <main>
+      <div class="stage">
+        <button type="button" class="cardbtn" id="cardbtn" popovertarget="actions" aria-label="Save or share this card" title="Save or share"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0L8 7m4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></svg></button>
+        <div class="cardmenu" id="actions" popover>
+          <button type="button" data-act="copy">Copy image</button>
+          <button type="button" data-act="png">Save as PNG</button>
+          <button type="button" data-act="svg">Save as SVG</button>
+          <button type="button" data-act="share">Share…</button>
+        </div>
+        <div class="track" role="group" aria-roledescription="carousel" aria-label="Recap cards" tabindex="0"></div>
+      </div>
+      <div class="nav">
+        <button type="button" class="arrow live" data-step="-1" aria-label="Previous card">‹</button>
+        <div class="dots"></div>
+        <button type="button" class="arrow live" data-step="1" aria-label="Next card">›</button>
+      </div>
+      <p id="deck-status" role="status"></p>
+      <button type="button" class="hint" id="hint" aria-controls="sheet" aria-expanded="false">Details</button>
+      <div class="hint" id="variant" role="group" aria-label="Card 9 style" hidden>
+        <button type="button" data-slug="9-poster" aria-pressed="true">Poster</button>
+        <button type="button" data-slug="9-terminal" aria-pressed="false">Terminal</button>
+      </div>
+    </main>
+    <section class="sheet" id="sheet" role="region" aria-labelledby="dtitle" inert>
+      <div class="shead" id="shead">
+        <div class="grab"></div>
+        <div class="hrow"><h2 id="dtitle"></h2><button type="button" class="x" id="close" aria-label="Close details">×</button></div>
+      </div>
+      <div class="sbody" id="dbody" tabindex="0" aria-label="Card details"></div>
+    </section>
+    <div class="tip" id="tip" aria-hidden="true" hidden></div>
   </section>
 </body>
 </html>

@@ -85,6 +85,17 @@ pub fn render_cards(stats_json: &str) -> Result<String, JsError> {
         .map_err(js_err)
 }
 
+/// Renders a stats JSON document as the private details of cards 1 to 8: JSON
+/// text `[{"slug": "1-what", "title": "What you sent", "html": "<section ..."}, ...]`.
+#[wasm_bindgen]
+pub fn render_details(stats_json: &str) -> Result<String, JsError> {
+    let stats = parse(stats_json)?;
+    let details = my::commands::render::detail::render(&stats).map_err(js_err)?;
+    serde_json::to_string(&details)
+        .context("Failed to serialize details")
+        .map_err(js_err)
+}
+
 #[wasm_bindgen]
 pub struct Session {
     client: Client,
